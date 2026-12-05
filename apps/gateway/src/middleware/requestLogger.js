@@ -1,111 +1,103 @@
+import RequestLog from "../models/request-log.model.js";
+
 let customLoggerHook = null;
 
-/**
- * Sets a custom hook for capturing log entries (useful for programmatic testing).
- *
- * @param {((logData: object, logMsg: string) => void) | null} hook
- */
 export function setLogHook(hook) {
   customLoggerHook = hook;
 }
 
-/**
- * Resets the custom log hook.
- */
 export function resetLogHook() {
   customLoggerHook = null;
 }
 
-/**
- * Extracts sanitized request and response metadata for observability logging.
- * Strictly avoids logging sensitive headers, tokens, secrets, or request bodies.
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {number} durationMs
- * @returns {object}
- */
+function getProjectId(req) {
+  if (req.project?._id) {
+    return req.project._id.toString();
+  }
+
+  if (req.project?.id) {
+    return req.project.id.toString();
+  }
+
+  return null;
+}
+
+function getApiKeyId(req) {
+  return (
+    req.apiKey?.keyId || req.apiKey?._id?.toString() || req.apiKey?.id || null
+  );
+}
+
+function getSafePath(req) {
+  const originalUrl = req.originalUrl || req.url || "/";
+
+  try {
+    return new URL(originalUrl, "http://gateway.local").pathname;
+  } catch {
+    return "/";
+  }
+}
+
 export function extractLogData(req, res, durationMs) {
-  const requestId = req.requestId || (res.getHeader ? res.getHeader('X-Request-ID') : null) || 'unknown';
-  const method = req.method ? req.method.toUpperCase() : 'UNKNOWN';
-  const url = req.originalUrl || req.url || req.path || '/';
-  const statusCode = res.statusCode || 200;
+  const requestId =
+    req.requestId || res.getHeader?.("X-Request-ID") || "unknown";
 
-  // Extract API key identifier only (never secret or secretHash)
-  let apiKeyId = null;
-  if (req.apiKey) {
-    apiKeyId = req.apiKey.keyId || (req.apiKey._id ? req.apiKey._id.toString() : null) || req.apiKey.id || null;
-  }
-
-  // Extract matched route pattern if available
-  let route = null;
-  if (req.routeConfig) {
-    route = req.routeConfig.path || null;
-  }
-
-  // Extract project ID if available
-  let projectId = null;
-  if (req.project) {
-    projectId = req.project._id ? req.project._id.toString() : req.project.id || null;
-  } else if (req.apiKey?.projectId) {
-    projectId = req.apiKey.projectId.toString ? req.apiKey.projectId.toString() : req.apiKey.projectId;
-  } else if (req.routeConfig?.projectId) {
-    projectId = req.routeConfig.projectId.toString ? req.routeConfig.projectId.toString() : req.routeConfig.projectId;
-  }
+  const routeId = req.routeConfig?._id ? req.routeConfig._id.toString() : null;
 
   return {
     requestId,
-    method,
-    url,
-    statusCode,
+    projectId: getProjectId(req),
+    apiKeyId: getApiKeyId(req),
+    routeId,
+
+    // Keep both fields for compatibility
+    method: req.method.toUpperCase(),
+    url: getSafePath(req),
+    path: getSafePath(req),
+
+    // Route pattern, e.g. /users/:id
+    route: req.routeConfig?.path || null,
+
+    statusCode: res.statusCode || 200,
     durationMs: Number(durationMs.toFixed(2)),
-    apiKeyId,
-    route,
-    projectId,
+    cacheStatus: res.getHeader?.("X-Gateway-Cache") || "UNKNOWN",
   };
 }
 
-/**
- * Formats extracted log data into a clear console log string.
- *
- * @param {object} logData
- * @returns {string}
- */
 export function formatLogMessage(logData) {
-  const parts = [
-    `[Gateway Access]`,
-    `${logData.method} ${logData.url}`,
+  return [
+    "[Gateway Access]",
+    `${logData.method} ${logData.path}`,
     `${logData.statusCode}`,
     `${logData.durationMs}ms`,
     `[reqId: ${logData.requestId}]`,
-  ];
-
-  if (logData.apiKeyId) {
-    parts.push(`[apiKeyId: ${logData.apiKeyId}]`);
-  }
-  if (logData.projectId) {
-    parts.push(`[projectId: ${logData.projectId}]`);
-  }
-  if (logData.route) {
-    parts.push(`[route: ${logData.route}]`);
-  }
-
-  return parts.join(' ');
+    logData.projectId ? `[projectId: ${logData.projectId}]` : "",
+    logData.apiKeyId ? `[apiKeyId: ${logData.apiKeyId}]` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
-/**
- * Express middleware for Gateway request logging and response completion tracking.
- *
- * Requirements:
- * - Records requestId, method, url, status, duration, apiKeyId, route, projectId.
- * - Does not log sensitive headers, secrets, credentials, tokens, or bodies.
- * - Records accurately on both successful responses and error pipeline terminations.
- * - Does not interfere with request processing or swallow errors.
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
- */
+async function persistRequestLog(logData) {
+  // Do not store health checks or requests without a project.
+  if (!logData.projectId) {
+    return;
+  }
+
+  // Do not queue writes while MongoDB is disconnected.
+  if (RequestLog.db.readyState !== 1) {
+    return;
+  }
+
+  try {
+    await RequestLog.create(logData);
+  } catch (error) {
+    console.error(
+      `[requestLogger] MongoDB analytics write failed: ${error.message}`,
+    );
+  }
+}
+
 function requestLogger(req, res, next) {
   const startTime = process.hrtime.bigint();
   let logged = false;
@@ -117,26 +109,29 @@ function requestLogger(req, res, next) {
     try {
       const elapsedNs = process.hrtime.bigint() - startTime;
       const durationMs = Number(elapsedNs) / 1e6;
+
       const logData = extractLogData(req, res, durationMs);
 
-      // Attach logData for inspection if needed
       req.logData = logData;
 
       const logMsg = formatLogMessage(logData);
       console.log(logMsg);
 
-      if (typeof customLoggerHook === 'function') {
+      if (typeof customLoggerHook === "function") {
         customLoggerHook(logData, logMsg);
       }
-    } catch (err) {
-      console.error(`[requestLogger] Error logging request completion: ${err.message}`);
+
+      // Fire-and-forget: analytics must not delay the API response.
+      void persistRequestLog(logData);
+    } catch (error) {
+      console.error(
+        `[requestLogger] Error logging request completion: ${error.message}`,
+      );
     }
   };
 
-  if (res.once) {
-    res.once('finish', logCompletion);
-    res.once('close', logCompletion);
-  }
+  res.once("finish", logCompletion);
+  res.once("close", logCompletion);
 
   return next();
 }

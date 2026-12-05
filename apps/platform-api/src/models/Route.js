@@ -1,23 +1,43 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 const routeSchema = new mongoose.Schema(
   {
     projectId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: [true, 'Project ID is required'],
-      ref: 'Project',
+      required: [true, "Project ID is required"],
+      ref: "Project",
       index: true,
     },
+
     path: {
       type: String,
-      required: [true, 'Route path is required'],
+      required: [true, "Route path is required"],
       trim: true,
     },
+
     method: {
       type: String,
-      required: [true, 'HTTP method is required'],
+      required: [true, "HTTP method is required"],
       trim: true,
-      enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      enum: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    },
+
+    upstreamUrl: {
+      type: String,
+      required: [true, "Upstream URL is required"],
+      trim: true,
+    },
+
+    cache: {
+      enabled: {
+        type: Boolean,
+        default: false,
+      },
+      ttlSeconds: {
+        type: Number,
+        default: 300,
+        min: 1,
+      },
     },
   },
   {
@@ -38,11 +58,11 @@ const routeSchema = new mongoose.Schema(
         return ret;
       },
     },
-  }
+  },
 );
 
 routeSchema.index({ projectId: 1, method: 1, path: 1 }, { unique: true });
 
-const Route = mongoose.models.Route || mongoose.model('Route', routeSchema);
+const Route = mongoose.models.Route || mongoose.model("Route", routeSchema);
 
 export default Route;

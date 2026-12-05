@@ -1,22 +1,21 @@
-import * as routeService from '../services/route.service.js';
+import * as routeService from "../services/route.service.js";
 
 /**
- * Controller to create a new route in a project.
+ * Creates a new route in a project.
  * POST /api/projects/:projectId/routes
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
  */
 export async function createRoute(req, res, next) {
   try {
     const { projectId } = req.params;
-    const { path, method } = req.body || {};
+
+    const { path, method, upstreamUrl, cache } = req.body || {};
 
     const route = await routeService.createRoute({
       projectId,
       path,
       method,
+      upstreamUrl,
+      cache,
     });
 
     return res.status(201).json({
@@ -31,12 +30,8 @@ export async function createRoute(req, res, next) {
 }
 
 /**
- * Controller to list all routes for a project.
+ * Lists all routes for a project.
  * GET /api/projects/:projectId/routes
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
  */
 export async function listRoutes(req, res, next) {
   try {
@@ -56,12 +51,8 @@ export async function listRoutes(req, res, next) {
 }
 
 /**
- * Controller to get a specific route config.
+ * Gets a specific route.
  * GET /api/projects/:projectId/routes/:routeId
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
  */
 export async function getRoute(req, res, next) {
   try {
@@ -84,12 +75,8 @@ export async function getRoute(req, res, next) {
 }
 
 /**
- * Controller to update a route config.
+ * Updates a route.
  * PATCH /api/projects/:projectId/routes/:routeId
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
  */
 export async function updateRoute(req, res, next) {
   try {
@@ -113,12 +100,8 @@ export async function updateRoute(req, res, next) {
 }
 
 /**
- * Controller to delete a route config.
+ * Deletes a route.
  * DELETE /api/projects/:projectId/routes/:routeId
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {import('express').NextFunction} next
  */
 export async function deleteRoute(req, res, next) {
   try {
