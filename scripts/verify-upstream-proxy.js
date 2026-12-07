@@ -1,65 +1,142 @@
-import http from 'node:http';
-import assert from 'node:assert/strict';
-import upstreamProxy, { buildUpstreamUrl } from '../apps/gateway/src/middleware/upstreamProxy.js';
+import http from "node:http";
+import assert from "node:assert/strict";
 
+import { createUpstreamProxy } from "../apps/gateway/src/middleware/upstreamProxy.js";
+
+/**
+ * TEST-ONLY FETCHER
+ *
+ * Uses Node's native fetch to reach our local mock server.
+ * This is intentionally limited to this verification script.
+ * Production continues to use secureFetch().
+ */
+async function testFetcher(url, options = {}) {
+  const response = await globalThis.fetch(url, {
+    ...options,
+    redirect: "manual",
+  });
+
+  return {
+    response,
+    close: async () => {},
+  };
+}
+
+// Create a separate middleware instance for testing.
+const upstreamProxy = createUpstreamProxy({
+  fetcher: testFetcher,
+});
+
+/**
+ * Express response mock.
+ */
 function createMockRes() {
   const headers = {};
+
   const res = {
     statusCode: 200,
     headers,
     body: null,
+
     status(code) {
       this.statusCode = code;
       return this;
     },
+
+    set(nameOrHeaders, value) {
+      if (typeof nameOrHeaders === "string") {
+        this.headers[nameOrHeaders.toLowerCase()] = value;
+      } else if (nameOrHeaders && typeof nameOrHeaders === "object") {
+        for (const [name, headerValue] of Object.entries(nameOrHeaders)) {
+          this.headers[name.toLowerCase()] = headerValue;
+        }
+      }
+
+      return this;
+    },
+
     setHeader(name, value) {
       this.headers[name.toLowerCase()] = value;
       return this;
     },
+
     getHeader(name) {
       return this.headers[name.toLowerCase()];
     },
+
     send(data) {
       this.body = data;
       return this;
     },
+
+    end(data) {
+      this.body = data ?? Buffer.alloc(0);
+      return this;
+    },
+
     json(data) {
       this.body = JSON.stringify(data);
-      this.headers['content-type'] = 'application/json';
+      this.headers["content-type"] = "application/json";
       return this;
     },
   };
+
   return res;
 }
 
-function createMockReq({ project, method = 'GET', path = '/', url = '/', headers = {}, body = undefined } = {}) {
+/**
+ * Create a request matching the actual Gateway structure.
+ */
+function createMockReq({
+  method = "GET",
+  url = "/",
+  headers = {},
+  body = undefined,
+  upstreamUrl,
+  cache = {},
+} = {}) {
   const normalizedHeaders = {};
-  for (const [k, v] of Object.entries(headers)) {
-    normalizedHeaders[k.toLowerCase()] = v;
+
+  for (const [key, value] of Object.entries(headers)) {
+    normalizedHeaders[key.toLowerCase()] = value;
   }
+
   return {
-    project,
+    project: {
+      _id: "test-project-id",
+    },
+
+    routeConfig: {
+      _id: "test-route-id",
+      upstreamUrl,
+      cache,
+    },
+
     method,
-    path,
+    path: url.split("?")[0],
     url,
     originalUrl: url,
     headers: normalizedHeaders,
     body,
+    requestId: "test-request-id",
   };
 }
 
-// Start a local test upstream server
+/**
+ * Start a local mock upstream server.
+ */
 function startMockUpstreamServer() {
   let lastReceivedRequest = null;
   let customResponseConfig = null;
 
   const server = http.createServer((req, res) => {
-    let rawBody = '';
-    req.on('data', (chunk) => {
+    let rawBody = "";
+
+    req.on("data", (chunk) => {
       rawBody += chunk;
     });
 
-    req.on('end', () => {
+    req.on("end", () => {
       lastReceivedRequest = {
         method: req.method,
         url: req.url,
@@ -70,262 +147,449 @@ function startMockUpstreamServer() {
       if (customResponseConfig) {
         res.writeHead(
           customResponseConfig.status || 200,
-          customResponseConfig.headers || { 'Content-Type': 'application/json' }
+          customResponseConfig.headers || {
+            "Content-Type": "application/json",
+          },
         );
-        res.end(customResponseConfig.body || '');
+
+        res.end(customResponseConfig.body || "");
       } else {
-        res.writeHead(200, { 'Content-Type': 'application/json', 'X-Custom-Upstream': 'active' });
-        res.end(JSON.stringify({ status: 'upstream_ok', receivedUrl: req.url }));
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "X-Custom-Upstream": "active",
+        });
+
+        res.end(
+          JSON.stringify({
+            status: "upstream_ok",
+            receivedUrl: req.url,
+          }),
+        );
       }
     });
   });
 
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+
+    server.listen(0, "127.0.0.1", () => {
       const port = server.address().port;
+
       const baseUrl = `http://127.0.0.1:${port}`;
+
       resolve({
         server,
         baseUrl,
+
         getLastRequest: () => lastReceivedRequest,
-        setResponse: (config) => { customResponseConfig = config; },
-        close: () => new Promise((res) => server.close(res)),
+
+        setResponse: (config) => {
+          customResponseConfig = config;
+        },
+
+        close: () =>
+          new Promise((resolveClose, rejectClose) => {
+            server.close((err) => {
+              if (err) rejectClose(err);
+              else resolveClose();
+            });
+          }),
       });
     });
   });
 }
 
+/**
+ * Execute middleware and capture next(error).
+ */
+async function executeMiddleware(proxy, req, res) {
+  let nextError = null;
+
+  await proxy(req, res, (err) => {
+    nextError = err || null;
+  });
+
+  return nextError;
+}
+
 async function runTests() {
-  console.log('=== upstreamProxy Middleware Verification Suite ===\n');
+  console.log("=== upstreamProxy Middleware Verification Suite ===\n");
 
   const upstream = await startMockUpstreamServer();
 
   try {
-    // 1. buildUpstreamUrl helper unit tests
+    // ---------------------------------------------
+    // TEST 1: Base path and proxy prefix handling
+    // ---------------------------------------------
     {
-      console.log('[Test 1] buildUpstreamUrl helper safely constructs URLs without double slashes');
-      assert.equal(
-        buildUpstreamUrl('http://api.backend.com/', '/users/123'),
-        'http://api.backend.com/users/123'
+      console.log("[Test 1] Base path and proxy prefix handling");
+
+      const req = createMockReq({
+        upstreamUrl: `${upstream.baseUrl}/v1/`,
+        url: "/proxy/users/123?page=2&limit=10",
+      });
+
+      const res = createMockRes();
+
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
+
+      const lastReq = upstream.getLastRequest();
+
+      assert.equal(lastReq.url, "/v1/users/123?page=2&limit=10");
+
+      console.log(
+        "  -> PASS: Base path, proxy prefix, and query handled correctly\n",
       );
-      assert.equal(
-        buildUpstreamUrl('http://api.backend.com', 'users/123'),
-        'http://api.backend.com/users/123'
-      );
-      assert.equal(
-        buildUpstreamUrl('http://api.backend.com/v1/', '/users/123', '/users/123?page=2&limit=10'),
-        'http://api.backend.com/v1/users/123?page=2&limit=10'
-      );
-      console.log('  -> PASS: URL constructor avoids malformed double slashes and preserves queries\n');
     }
 
-    // 2. Successful GET forwarding
+    // ---------------------------------------------
+    // TEST 2: Successful GET forwarding
+    // ---------------------------------------------
     {
-      console.log('[Test 2] Successful GET request forwarding');
+      console.log("[Test 2] Successful GET request forwarding");
+
       upstream.setResponse({
         status: 200,
-        headers: { 'Content-Type': 'application/json', 'X-Upstream-Header': 'gateway-test' },
-        body: JSON.stringify({ message: 'hello from upstream' }),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Upstream-Header": "gateway-test",
+        },
+        body: JSON.stringify({
+          message: "hello from upstream",
+        }),
       });
 
       const req = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'GET',
-        path: '/api/v1/products',
-        url: '/api/v1/products',
-        headers: { 'Accept': 'application/json', 'X-Custom-Client': 'client-val' },
+        upstreamUrl: upstream.baseUrl,
+        url: "/api/v1/products",
+        headers: {
+          Accept: "application/json",
+          "X-Custom-Client": "client-val",
+        },
       });
-      const res = createMockRes();
-      let nextCalled = false;
 
-      await upstreamProxy(req, res, () => { nextCalled = true; });
+      const res = createMockRes();
+
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
 
       const lastReq = upstream.getLastRequest();
-      assert.equal(lastReq.method, 'GET');
-      assert.equal(lastReq.url, '/api/v1/products');
-      assert.equal(lastReq.headers['x-custom-client'], 'client-val');
+
+      assert.equal(lastReq.method, "GET");
+      assert.equal(lastReq.url, "/api/v1/products");
+
+      assert.equal(lastReq.headers["x-custom-client"], "client-val");
+
       assert.equal(res.statusCode, 200);
-      assert.equal(res.getHeader('x-upstream-header'), 'gateway-test');
-      assert.deepEqual(JSON.parse(res.body.toString()), { message: 'hello from upstream' });
-      assert.equal(nextCalled, false);
-      console.log('  -> PASS: GET request correctly proxied with status, headers, and body preserved\n');
+
+      assert.equal(res.getHeader("x-upstream-header"), "gateway-test");
+
+      assert.deepEqual(JSON.parse(res.body.toString()), {
+        message: "hello from upstream",
+      });
+
+      console.log(
+        "  -> PASS: GET request, status, headers, and body preserved\n",
+      );
     }
 
-    // 3. Dynamic route forwarding
+    // ---------------------------------------------
+    // TEST 3: Dynamic route forwarding
+    // ---------------------------------------------
     {
-      console.log('[Test 3] Dynamic route forwarding (resolved path e.g. /users/42/orders/900)');
+      console.log("[Test 3] Dynamic route forwarding");
+
       const req = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'GET',
-        path: '/users/42/orders/900',
-        url: '/users/42/orders/900',
+        upstreamUrl: upstream.baseUrl,
+        url: "/users/42/orders/900",
       });
+
       const res = createMockRes();
 
-      await upstreamProxy(req, res, () => {});
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
 
       const lastReq = upstream.getLastRequest();
-      assert.equal(lastReq.url, '/users/42/orders/900');
-      console.log('  -> PASS: dynamic path /users/42/orders/900 reached upstream accurately\n');
+
+      assert.equal(lastReq.url, "/users/42/orders/900");
+
+      console.log("  -> PASS: Dynamic route forwarded correctly\n");
     }
 
-    // 4. POST body forwarding
+    // ---------------------------------------------
+    // TEST 4: POST body forwarding
+    // ---------------------------------------------
     {
-      console.log('[Test 4] POST request with JSON body forwarding');
-      const postPayload = { name: 'Widget A', price: 29.99, tags: ['new', 'sale'] };
+      console.log("[Test 4] POST request with JSON body forwarding");
+
+      const postPayload = {
+        name: "Widget A",
+        price: 29.99,
+        tags: ["new", "sale"],
+      };
 
       upstream.setResponse({
         status: 201,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'w_101', ...postPayload }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: "w_101",
+          ...postPayload,
+        }),
       });
 
       const req = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'POST',
-        path: '/products',
-        url: '/products',
-        headers: { 'Content-Type': 'application/json' },
+        upstreamUrl: upstream.baseUrl,
+        method: "POST",
+        url: "/products",
+        headers: {
+          "Content-Type": "application/json",
+        },
         body: postPayload,
       });
+
       const res = createMockRes();
 
-      await upstreamProxy(req, res, () => {});
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
 
       const lastReq = upstream.getLastRequest();
-      assert.equal(lastReq.method, 'POST');
+
+      assert.equal(lastReq.method, "POST");
+
       assert.deepEqual(JSON.parse(lastReq.body), postPayload);
+
       assert.equal(res.statusCode, 201);
-      assert.deepEqual(JSON.parse(res.body.toString()), { id: 'w_101', ...postPayload });
-      console.log('  -> PASS: POST body serialized and sent to upstream; 201 response returned to client\n');
+
+      assert.deepEqual(JSON.parse(res.body.toString()), {
+        id: "w_101",
+        ...postPayload,
+      });
+
+      console.log("  -> PASS: POST body forwarded and 201 response returned\n");
     }
 
-    // 5. Query string preservation
+    // ---------------------------------------------
+    // TEST 5: Query string preservation
+    // ---------------------------------------------
     {
-      console.log('[Test 5] Query string preservation');
+      console.log("[Test 5] Query string preservation");
+
       const req = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'GET',
-        path: '/items',
-        url: '/items?category=electronics&sort=price_desc&limit=25',
+        upstreamUrl: upstream.baseUrl,
+        url: "/items?category=electronics&sort=price_desc&limit=25",
       });
+
       const res = createMockRes();
 
-      await upstreamProxy(req, res, () => {});
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
 
       const lastReq = upstream.getLastRequest();
-      assert.equal(lastReq.url, '/items?category=electronics&sort=price_desc&limit=25');
-      console.log('  -> PASS: query string correctly attached to upstream target URL\n');
+
+      assert.equal(
+        lastReq.url,
+        "/items?category=electronics&sort=price_desc&limit=25",
+      );
+
+      console.log("  -> PASS: Query string preserved correctly\n");
     }
 
-    // 6. Security: X-API-Key and secrets NOT forwarded upstream
+    // ---------------------------------------------
+    // TEST 6: Sensitive header filtering
+    // ---------------------------------------------
     {
-      console.log('[Test 6] Security: X-API-Key and sensitive headers stripped before upstream');
+      console.log("[Test 6] Sensitive headers are not forwarded");
+
       const req = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'GET',
-        path: '/secure-data',
-        url: '/secure-data',
+        upstreamUrl: upstream.baseUrl,
+        url: "/secure-data",
         headers: {
-          'x-api-key': 'gw_key_123.super_secret_token',
-          'authorization': 'Bearer internal-jwt',
-          'user-agent': 'AI-Gateway-Client',
+          "x-api-key": "gw_key_123.super_secret_token",
+          authorization: "Bearer internal-jwt",
+          "user-agent": "AI-Gateway-Client",
         },
       });
+
       const res = createMockRes();
 
-      await upstreamProxy(req, res, () => {});
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
 
       const lastReq = upstream.getLastRequest();
-      assert.equal(lastReq.headers['x-api-key'], undefined, 'X-API-Key must NEVER reach upstream');
-      assert.equal(lastReq.headers['authorization'], 'Bearer internal-jwt', 'Authorization header preserved');
-      assert.equal(lastReq.headers['user-agent'], 'AI-Gateway-Client');
-      console.log('  -> PASS: X-API-Key is completely stripped and secrets are never leaked\n');
+
+      assert.equal(
+        lastReq.headers["x-api-key"],
+        undefined,
+        "X-API-Key must never reach upstream",
+      );
+
+      assert.equal(lastReq.headers.authorization, "Bearer internal-jwt");
+
+      assert.equal(lastReq.headers["user-agent"], "AI-Gateway-Client");
+
+      assert.equal(lastReq.headers["x-request-id"], "test-request-id");
+
+      console.log("  -> PASS: API key stripped and request ID forwarded\n");
     }
 
-    // 7. Upstream status code propagation (e.g. 404, 500)
+    // ---------------------------------------------
+    // TEST 7: Upstream status propagation
+    // ---------------------------------------------
     {
-      console.log('[Test 7] Upstream status code propagation (404 and 500 error passthrough)');
+      console.log("[Test 7] Upstream status code propagation");
+
       upstream.setResponse({
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ error: 'Item not found upstream' }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          error: "Item not found upstream",
+        }),
       });
 
-      const req404 = createMockReq({
-        project: { upstream: upstream.baseUrl },
-        method: 'GET',
-        path: '/missing-item',
-        url: '/missing-item',
+      const req = createMockReq({
+        upstreamUrl: upstream.baseUrl,
+        url: "/missing-item",
       });
-      const res404 = createMockRes();
 
-      await upstreamProxy(req404, res404, () => {});
+      const res = createMockRes();
 
-      assert.equal(res404.statusCode, 404);
-      assert.deepEqual(JSON.parse(res404.body.toString()), { error: 'Item not found upstream' });
-      console.log('  -> PASS: upstream status code (404) and payload preserved and returned\n');
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert.equal(error, null);
+      assert.equal(res.statusCode, 404);
+
+      assert.deepEqual(JSON.parse(res.body.toString()), {
+        error: "Item not found upstream",
+      });
+
+      console.log("  -> PASS: Upstream 404 and response body preserved\n");
     }
 
-    // 8. Missing / Invalid upstream configuration
+    // ---------------------------------------------
+    // TEST 8: Missing and invalid upstream
+    // ---------------------------------------------
     {
-      console.log('[Test 8] Missing or invalid upstream configuration handling');
-      // Missing upstream
+      console.log("[Test 8] Missing or invalid upstream configuration");
+
       const reqMissing = createMockReq({
-        project: { upstream: '' },
-        method: 'GET',
-        path: '/test',
+        upstreamUrl: "",
+        url: "/test",
       });
+
       const resMissing = createMockRes();
 
-      await upstreamProxy(reqMissing, resMissing, () => {});
+      const missingError = await executeMiddleware(
+        upstreamProxy,
+        reqMissing,
+        resMissing,
+      );
 
-      assert.equal(resMissing.statusCode, 502);
-      const jsonMissing = JSON.parse(resMissing.body);
-      assert.equal(jsonMissing.error.code, 'BAD_GATEWAY');
+      assert(missingError instanceof Error);
 
-      // Invalid URL format
       const reqInvalid = createMockReq({
-        project: { upstream: 'not-a-valid-url-format' },
-        method: 'GET',
-        path: '/test',
+        upstreamUrl: "not-a-valid-url-format",
+        url: "/test",
       });
+
       const resInvalid = createMockRes();
 
-      await upstreamProxy(reqInvalid, resInvalid, () => {});
+      const invalidError = await executeMiddleware(
+        upstreamProxy,
+        reqInvalid,
+        resInvalid,
+      );
 
-      assert.equal(resInvalid.statusCode, 502);
-      const jsonInvalid = JSON.parse(resInvalid.body);
-      assert.equal(jsonInvalid.error.code, 'BAD_GATEWAY');
-      console.log('  -> PASS: returns 502 BAD_GATEWAY on missing/malformed upstream configuration\n');
+      assert(invalidError instanceof Error);
+
+      console.log(
+        "  -> PASS: Missing and malformed upstream errors forwarded\n",
+      );
     }
 
-    // 9. Upstream connection failure handled through next(error)
+    // ---------------------------------------------
+    // TEST 9: Upstream connection failure
+    // ---------------------------------------------
     {
-      console.log('[Test 9] Upstream connection failure forwarded to next(error)');
-      // Target a closed/non-listening port
-      const reqConnErr = createMockReq({
-        project: { upstream: 'http://127.0.0.1:59999' },
-        method: 'GET',
-        path: '/unavailable-service',
-        url: '/unavailable-service',
+      console.log("[Test 9] Upstream connection failure");
+
+      const req = createMockReq({
+        upstreamUrl: "http://127.0.0.1:59999",
+        url: "/unavailable-service",
       });
-      const resConnErr = createMockRes();
-      let passedError = null;
 
-      await upstreamProxy(reqConnErr, resConnErr, (err) => { passedError = err; });
+      const res = createMockRes();
 
-      assert(passedError instanceof Error, 'Connection failure must pass Error to next()');
-      console.log('  -> PASS: fetch connection error caught and forwarded to Express next(error)\n');
+      const error = await executeMiddleware(upstreamProxy, req, res);
+
+      assert(error instanceof Error);
+
+      console.log(
+        "  -> PASS: Connection failure forwarded through next(error)\n",
+      );
     }
 
-    console.log('=== All 9 upstreamProxy verification checks PASSED successfully! ===');
+    // ---------------------------------------------
+    // TEST 10: Dispatcher cleanup
+    // ---------------------------------------------
+    {
+      console.log("[Test 10] Dispatcher cleanup after response consumption");
+
+      let closeCalled = false;
+
+      const cleanupTestProxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response(JSON.stringify({ message: "cleanup test" }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+            },
+          }),
+
+          close: async () => {
+            closeCalled = true;
+          },
+        }),
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/cleanup-test",
+      });
+
+      const res = createMockRes();
+
+      const error = await executeMiddleware(cleanupTestProxy, req, res);
+
+      assert.equal(error, null);
+      assert.equal(closeCalled, true);
+
+      assert.deepEqual(JSON.parse(res.body.toString()), {
+        message: "cleanup test",
+      });
+
+      console.log(
+        "  -> PASS: Dispatcher close function called after response consumption\n",
+      );
+    }
+
+    console.log("=== All 10 upstreamProxy verification tests PASSED ===");
   } finally {
     await upstream.close();
   }
 }
 
 runTests().catch((err) => {
-  console.error('Verification failed:', err);
+  console.error("Verification failed:", err);
   process.exit(1);
 });

@@ -1,10 +1,28 @@
 import http from "node:http";
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
-import app from "../apps/gateway/src/app.js";
+import { createApp } from "../apps/gateway/src/app.js";
+import { createUpstreamProxy } from "../apps/gateway/src/middleware/upstreamProxy.js";
 import APIKey from "../apps/gateway/src/models/api-key.model.js";
 import Project from "../apps/gateway/src/models/project.model.js";
 import Route from "../apps/gateway/src/models/route.model.js";
+
+// Test-only proxy: allows requests to local mock upstream servers.
+// Production continues to use secureFetch().
+const testUpstreamProxy = createUpstreamProxy({
+  fetcher: async (url, options) => {
+    const response = await fetch(url, options);
+
+    return {
+      response,
+      close: async () => {},
+    };
+  },
+});
+
+const app = createApp({
+  upstreamProxyMiddleware: testUpstreamProxy,
+});
 
 // Start gateway server on an ephemeral port
 function startGatewayServer() {

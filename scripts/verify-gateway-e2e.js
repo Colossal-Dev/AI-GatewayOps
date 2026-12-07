@@ -13,23 +13,15 @@ import {
   disconnectDB,
 } from "../apps/gateway/src/config/database.js";
 
+import {
+  connectRedis,
+  disconnectRedis,
+} from "../apps/gateway/src/config/redis.js";
+
+import { createApp } from "../apps/gateway/src/app.js";
+import { createUpstreamProxy } from "../apps/gateway/src/middleware/upstreamProxy.js";
+
 import { startMockUpstream } from "./mock-upstream.js";
-
-const GATEWAY_PORT = parseInt(process.env.PORT || "5001", 10);
-const GATEWAY_URL = `http://localhost:${GATEWAY_PORT}`;
-
-// Check whether the Gateway server is already running.
-async function isGatewayRunning() {
-  try {
-    const res = await fetch(`${GATEWAY_URL}/api/health`, {
-      signal: AbortSignal.timeout(1500),
-    });
-
-    return res.status === 200;
-  } catch {
-    return false;
-  }
-}
 
 // Request logging is asynchronous, so wait for MongoDB persistence.
 async function waitForRequestLog(requestId, timeoutMs = 5000) {
@@ -48,45 +40,124 @@ async function waitForRequestLog(requestId, timeoutMs = 5000) {
   return null;
 }
 
+// Start a Gateway server on an automatically assigned free port.
+async function startTestGateway() {
+  // This fetcher is exclusively for this E2E test.
+  // It allows requests to reach the controlled local mock upstream.
+  // Production continues to use secureFetch and its SSRF protections.
+  const testUpstreamProxy = createUpstreamProxy({
+    fetcher: async (url, options) => {
+      const response = await fetch(url, options);
+
+      return {
+        response,
+        close: async () => {},
+      };
+    },
+  });
+
+  const testGatewayApp = createApp({
+    upstreamProxyMiddleware: testUpstreamProxy,
+  });
+
+  const server = await new Promise((resolve, reject) => {
+    const gateway = testGatewayApp.listen(0, "127.0.0.1", () => {
+      resolve(gateway);
+    });
+
+    gateway.once("error", reject);
+  });
+
+  const address = server.address();
+
+  if (!address || typeof address === "string") {
+    await new Promise((resolve) => server.close(resolve));
+    throw new Error("Unable to determine test Gateway address");
+  }
+
+  return {
+    server,
+    url: `http://127.0.0.1:${address.port}`,
+  };
+}
+
+async function closeServer(server) {
+  if (!server) {
+    return;
+  }
+
+  await new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
 async function runGatewayE2EVerification() {
   console.log("=== Gateway E2E Verification ===\n");
 
-  // Ensure Gateway server is running.
-  const running = await isGatewayRunning();
-
-  if (!running) {
-    console.error(
-      "Please start the Gateway server before running this verification:",
-    );
-    console.error("  node apps/gateway/src/server.js\n");
-    process.exit(1);
-  }
-
-  // Connect to the real MongoDB database.
-  await connectDB();
-
   let mockUpstream = null;
+  let gatewayServer = null;
+  let redisConnected = false;
 
   const createdProjectIds = [];
   const createdApiKeyIds = [];
   const createdRouteIds = [];
 
+  // Connect to MongoDB.
+  await connectDB();
+
   try {
     // ---------------------------------------------------------------
-    // 1. Start local mock upstream
+    // 1. Connect Redis
+    // ---------------------------------------------------------------
+
+    try {
+      await connectRedis();
+      redisConnected = true;
+
+      console.log("[E2E] Redis connected successfully.\n");
+    } catch (error) {
+      console.warn(
+        `[E2E] Redis unavailable. Continuing with fail-open behavior: ${error.message}\n`,
+      );
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Start local mock upstream
     // ---------------------------------------------------------------
 
     mockUpstream = await startMockUpstream();
 
-    const upstreamUrl = `http://localhost:${mockUpstream.port}`;
+    const upstreamUrl = `http://127.0.0.1:${mockUpstream.port}`;
+
+    console.log(`[E2E] Mock upstream started at ${upstreamUrl}`);
 
     // ---------------------------------------------------------------
-    // 2. Create isolated test data in MongoDB
+    // 3. Start isolated test Gateway
+    // ---------------------------------------------------------------
+
+    const testGateway = await startTestGateway();
+
+    gatewayServer = testGateway.server;
+
+    const GATEWAY_URL = testGateway.url;
+
+    console.log(`[E2E] Test Gateway started at ${GATEWAY_URL}\n`);
+
+    // ---------------------------------------------------------------
+    // 4. Create isolated test data in MongoDB
     // ---------------------------------------------------------------
 
     const testId = Date.now();
 
-    const testSecret = `sec_e2e_${testId}_${Math.random().toString(36).substring(2, 10)}`;
+    const testSecret = `sec_e2e_${testId}_${Math.random()
+      .toString(36)
+      .substring(2, 10)}`;
 
     const hashedSecret = await bcrypt.hash(testSecret, 10);
 
@@ -139,7 +210,6 @@ async function runGatewayE2EVerification() {
     createdApiKeyIds.push(inactiveProjApiKey._id);
 
     // Route for active project.
-    // upstreamUrl is required by the Route schema.
     const route = await Route.create({
       projectId: activeProject._id,
       path: "/users/123",
@@ -398,7 +468,37 @@ async function runGatewayE2EVerification() {
     console.log("=== Gateway E2E Verification PASSED ===\n");
   } finally {
     // ---------------------------------------------------------------
-    // Cleanup temporary MongoDB records
+    // 1. Close isolated Gateway server
+    // ---------------------------------------------------------------
+
+    if (gatewayServer) {
+      console.log("[Cleanup] Closing test Gateway server...");
+
+      try {
+        await closeServer(gatewayServer);
+        console.log("[Cleanup] Test Gateway server closed.");
+      } catch (error) {
+        console.error("[Cleanup] Gateway server close error:", error.message);
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Close mock upstream server
+    // ---------------------------------------------------------------
+
+    if (mockUpstream) {
+      console.log("[Cleanup] Closing mock upstream server...");
+
+      try {
+        await mockUpstream.close();
+        console.log("[Cleanup] Mock upstream server closed.");
+      } catch (error) {
+        console.error("[Cleanup] Mock upstream close error:", error.message);
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // 3. Remove temporary MongoDB records
     // ---------------------------------------------------------------
 
     console.log("[Cleanup] Removing test documents from MongoDB...");
@@ -438,28 +538,47 @@ async function runGatewayE2EVerification() {
       }
 
       console.log("[Cleanup] Test data successfully removed.");
-    } catch (cleanupErr) {
-      console.error("[Cleanup] Error removing test data:", cleanupErr.message);
+    } catch (cleanupError) {
+      console.error(
+        "[Cleanup] Error removing test data:",
+        cleanupError.message,
+      );
     }
 
-    // Close mock upstream server.
-    if (mockUpstream) {
-      console.log("[Cleanup] Closing mock upstream server...");
+    // ---------------------------------------------------------------
+    // 4. Disconnect Redis
+    // ---------------------------------------------------------------
 
-      await mockUpstream.close();
+    if (redisConnected) {
+      console.log("[Cleanup] Disconnecting from Redis...");
+
+      try {
+        await disconnectRedis();
+        console.log("[Cleanup] Redis disconnected.");
+      } catch (error) {
+        console.error("[Cleanup] Redis disconnect error:", error.message);
+      }
     }
 
-    // Disconnect MongoDB.
+    // ---------------------------------------------------------------
+    // 5. Disconnect MongoDB
+    // ---------------------------------------------------------------
+
     console.log("[Cleanup] Disconnecting from MongoDB...");
 
-    await disconnectDB();
+    try {
+      await disconnectDB();
+      console.log("[Cleanup] MongoDB disconnected.");
+    } catch (error) {
+      console.error("[Cleanup] MongoDB disconnect error:", error.message);
+    }
   }
 }
 
 // Execute verification.
-runGatewayE2EVerification().catch((err) => {
+runGatewayE2EVerification().catch((error) => {
   console.error("\n=== Gateway E2E Verification FAILED ===");
-  console.error(err);
+  console.error(error);
 
   process.exitCode = 1;
 });

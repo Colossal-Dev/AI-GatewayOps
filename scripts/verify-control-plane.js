@@ -1152,6 +1152,7 @@ async function runControlPlaneVerification() {
 
     // TEST 22: Invalid request payload -> 400
     console.log("[TEST 22/27] [Validation] Invalid request payload -> 400");
+
     // Invalid ObjectId format
     const invalidIdRes = await apiRequest(
       "/api/projects/not-a-valid-object-id",
@@ -1184,6 +1185,36 @@ async function runControlPlaneVerification() {
       "Error code must be VALIDATION_ERROR",
     );
 
+    // Project URL containing credentials must be rejected
+    const credentialProjectPayload = await apiRequest("/api/projects", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        name: "Credential URL Project",
+        upstream: "https://user:password@example.com",
+      },
+    });
+    assert.equal(
+      credentialProjectPayload.status,
+      400,
+      "Project URL containing credentials must return 400",
+    );
+
+    // Unsupported project URL protocol must be rejected
+    const invalidProtocolProjectPayload = await apiRequest("/api/projects", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        name: "Invalid Protocol Project",
+        upstream: "ftp://example.com",
+      },
+    });
+    assert.equal(
+      invalidProtocolProjectPayload.status,
+      400,
+      "Unsupported project URL protocol must return 400",
+    );
+
     // Invalid route payload (path without leading slash)
     const invalidRoutePayload = await apiRequest(
       `/api/projects/${projectAId}/routes`,
@@ -1213,7 +1244,48 @@ async function runControlPlaneVerification() {
       400,
       "Invalid HTTP method must return 400",
     );
-    console.log("  ✓ Invalid payloads and malformed IDs rejected with 400\n");
+
+    // Route URL containing credentials must be rejected
+    const credentialRoutePayload = await apiRequest(
+      `/api/projects/${projectAId}/routes`,
+      {
+        method: "POST",
+        token: tokenA,
+        body: {
+          path: "/credential-test",
+          method: "GET",
+          upstreamUrl: "https://user:password@example.com",
+        },
+      },
+    );
+    assert.equal(
+      credentialRoutePayload.status,
+      400,
+      "Route URL containing credentials must return 400",
+    );
+
+    // Unsupported route URL protocol must be rejected
+    const invalidProtocolRoutePayload = await apiRequest(
+      `/api/projects/${projectAId}/routes`,
+      {
+        method: "POST",
+        token: tokenA,
+        body: {
+          path: "/invalid-protocol",
+          method: "GET",
+          upstreamUrl: "ftp://example.com",
+        },
+      },
+    );
+    assert.equal(
+      invalidProtocolRoutePayload.status,
+      400,
+      "Unsupported route URL protocol must return 400",
+    );
+
+    console.log(
+      "  ✓ Invalid payloads, unsafe URLs, and malformed IDs rejected with 400\n",
+    );
 
     // ===========================================================
     // SECTION 5: INTEGRATION & GATEWAY COMPATIBILITY

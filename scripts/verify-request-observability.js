@@ -1,7 +1,8 @@
 import http from "node:http";
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
-import app from "../apps/gateway/src/app.js";
+import { createApp } from "../apps/gateway/src/app.js";
+import { createUpstreamProxy } from "../apps/gateway/src/middleware/upstreamProxy.js";
 import APIKey from "../apps/gateway/src/models/api-key.model.js";
 import Project from "../apps/gateway/src/models/project.model.js";
 import Route from "../apps/gateway/src/models/route.model.js";
@@ -11,6 +12,23 @@ import {
   resetLogHook,
 } from "../apps/gateway/src/middleware/requestLogger.js";
 import { isValidRequestId } from "../apps/gateway/src/middleware/requestId.js";
+
+// Test-only proxy: allows requests to local mock upstream servers.
+// Production continues to use secureFetch().
+const testUpstreamProxy = createUpstreamProxy({
+  fetcher: async (url, options) => {
+    const response = await fetch(url, options);
+
+    return {
+      response,
+      close: async () => {},
+    };
+  },
+});
+
+const app = createApp({
+  upstreamProxyMiddleware: testUpstreamProxy,
+});
 
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
