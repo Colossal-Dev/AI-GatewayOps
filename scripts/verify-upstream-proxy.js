@@ -583,7 +583,210 @@ async function runTests() {
       );
     }
 
-    console.log("=== All 10 upstreamProxy verification tests PASSED ===");
+    // ---------------------------------------------
+    // TEST 11: Response smaller than size limit
+    // ---------------------------------------------
+    {
+      console.log("[Test 11] Response smaller than size limit");
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response("12345678"),
+          close: async () => {},
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/small-response",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert.equal(error, null);
+      assert.equal(res.body.toString(), "12345678");
+
+      console.log("  -> PASS: Response below limit accepted\n");
+    }
+
+    // ---------------------------------------------
+    // TEST 12: Response exactly at size limit
+    // ---------------------------------------------
+    {
+      console.log("[Test 12] Response exactly at size limit");
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response("1234567890"),
+          close: async () => {},
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/exact-response",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert.equal(error, null);
+      assert.equal(res.body.toString(), "1234567890");
+
+      console.log("  -> PASS: Response exactly at limit accepted\n");
+    }
+
+    // ---------------------------------------------
+    // TEST 13: Response larger than size limit
+    // ---------------------------------------------
+    {
+      console.log("[Test 13] Response larger than size limit");
+
+      let closeCalled = false;
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response("12345678901"),
+          close: async () => {
+            closeCalled = true;
+          },
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/large-response",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert(error instanceof Error);
+      assert.equal(error.statusCode, 502);
+      assert.equal(error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+      assert.equal(
+        error.message,
+        "Upstream response exceeded the maximum allowed size",
+      );
+      assert.equal(closeCalled, true);
+
+      console.log(
+        "  -> PASS: Oversized response rejected with 502 and dispatcher closed\n",
+      );
+    }
+
+    // ---------------------------------------------
+    // TEST 14: Response without Content-Length
+    // ---------------------------------------------
+    {
+      console.log("[Test 14] Response without Content-Length");
+
+      let cancelCalled = false;
+
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("123456"));
+          controller.enqueue(new TextEncoder().encode("78901"));
+        },
+        cancel() {
+          cancelCalled = true;
+        },
+      });
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response(body),
+          close: async () => {},
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/unknown-length",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert(error instanceof Error);
+      assert.equal(error.statusCode, 502);
+      assert.equal(error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+      assert.equal(cancelCalled, true);
+
+      console.log(
+        "  -> PASS: Actual streamed bytes checked without Content-Length\n",
+      );
+    }
+
+    // ---------------------------------------------
+    // TEST 15: Empty upstream response
+    // ---------------------------------------------
+    {
+      console.log("[Test 15] Empty upstream response");
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response(null, { status: 200 }),
+          close: async () => {},
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/empty-response",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert.equal(error, null);
+      assert.equal(res.body.length, 0);
+
+      console.log("  -> PASS: Empty response handled correctly\n");
+    }
+
+    // ---------------------------------------------
+    // TEST 16: Dispatcher cleanup after oversized response
+    // ---------------------------------------------
+    {
+      console.log("[Test 16] Dispatcher cleanup after oversized response");
+
+      let closeCalled = false;
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response("12345678901"),
+          close: async () => {
+            closeCalled = true;
+          },
+        }),
+        maxResponseBytes: 10,
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/oversized-cleanup",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert(error instanceof Error);
+      assert.equal(error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+      assert.equal(closeCalled, true);
+
+      console.log(
+        "  -> PASS: Dispatcher closed after oversized response rejection\n",
+      );
+    }
+
+    console.log("=== All 16 upstreamProxy verification tests PASSED ===");
   } finally {
     await upstream.close();
   }

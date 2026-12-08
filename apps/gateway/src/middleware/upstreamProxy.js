@@ -33,6 +33,44 @@ const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const CACHEABLE_STATUS_CODES = new Set([200, 203, 204, 206]);
 
+// Default maximum upstream response size: 5 MiB.
+const DEFAULT_MAX_UPSTREAM_RESPONSE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Get and validate the maximum allowed upstream response size.
+ */
+function getMaxUpstreamResponseBytes() {
+  const configuredValue = process.env.GATEWAY_MAX_UPSTREAM_RESPONSE_BYTES;
+
+  if (configuredValue === undefined || configuredValue === "") {
+    return DEFAULT_MAX_UPSTREAM_RESPONSE_BYTES;
+  }
+
+  const parsedValue = Number(configuredValue);
+
+  if (!Number.isSafeInteger(parsedValue) || parsedValue <= 0) {
+    throw new Error(
+      "GATEWAY_MAX_UPSTREAM_RESPONSE_BYTES must be a positive safe integer",
+    );
+  }
+
+  return parsedValue;
+}
+
+/**
+ * Create a standardized error for oversized upstream responses.
+ */
+function createUpstreamResponseTooLargeError() {
+  const error = new Error(
+    "Upstream response exceeded the maximum allowed size",
+  );
+
+  error.statusCode = 502;
+  error.code = "UPSTREAM_RESPONSE_TOO_LARGE";
+
+  return error;
+}
+
 /**
  * Generate a project-specific response cache key.
  */
@@ -128,6 +166,80 @@ function buildUpstreamHeaders(req) {
 }
 
 /**
+ * Read an upstream response while enforcing a maximum size.
+ *
+ * Content-Length provides an early check when available.
+ * Actual streamed bytes are always counted as well.
+ */
+async function readUpstreamResponseBody(response, method, maxResponseBytes) {
+  const hasNoResponseBody =
+    method === "HEAD" || [204, 304].includes(response.status);
+
+  if (hasNoResponseBody || !response.body) {
+    return Buffer.alloc(0);
+  }
+
+  const contentLength = response.headers.get("content-length");
+  const contentEncoding = response.headers.get("content-encoding");
+
+  const hasEncodedBody =
+    contentEncoding && contentEncoding.toLowerCase() !== "identity";
+
+  // Content-Length may describe the compressed representation size.
+  // Only use it for an early rejection when the body is not encoded.
+  if (
+    !hasEncodedBody &&
+    contentLength &&
+    /^\d+$/.test(contentLength) &&
+    Number.isSafeInteger(Number(contentLength)) &&
+    Number(contentLength) > maxResponseBytes
+  ) {
+    try {
+      await response.body.cancel();
+    } catch {
+      // Preserve the intended response-size error.
+    }
+
+    throw createUpstreamResponseTooLargeError();
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      if (totalBytes + value.byteLength > maxResponseBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Preserve the intended response-size error.
+        }
+
+        throw createUpstreamResponseTooLargeError();
+      }
+
+      totalBytes += value.byteLength;
+      chunks.push(Buffer.from(value));
+    }
+
+    return Buffer.concat(chunks, totalBytes);
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The stream may already have released its lock.
+    }
+  }
+}
+
+/**
  * Prepare upstream response headers for the client.
  */
 function buildClientHeaders(upstreamHeaders) {
@@ -199,7 +311,14 @@ function sendCachedResponse(res, cached) {
  * Tests can inject a separate fetcher without weakening
  * the production SSRF protection.
  */
-export function createUpstreamProxy({ fetcher = secureFetch } = {}) {
+export function createUpstreamProxy({
+  fetcher = secureFetch,
+  maxResponseBytes = getMaxUpstreamResponseBytes(),
+} = {}) {
+  if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
+    throw new Error("maxResponseBytes must be a positive safe integer");
+  }
+
   return async function upstreamProxy(req, res, next) {
     try {
       const method = req.method.toUpperCase();
@@ -269,14 +388,32 @@ export function createUpstreamProxy({ fetcher = secureFetch } = {}) {
       );
 
       let responseBody;
+      let responseReadError;
 
       try {
-        // Fully consume the response body before closing
-        // the Undici dispatcher.
-        responseBody = Buffer.from(await upstreamResponse.arrayBuffer());
+        responseBody = await readUpstreamResponseBody(
+          upstreamResponse,
+          method,
+          maxResponseBytes,
+        );
+      } catch (error) {
+        responseReadError = error;
+        throw error;
       } finally {
-        // Release the dispatcher even if body reading fails.
-        await close();
+        // Always attempt to release the Undici dispatcher.
+        // Preserve the original response-reading error if one occurred.
+        try {
+          await close?.();
+        } catch (closeError) {
+          if (!responseReadError) {
+            throw closeError;
+          }
+
+          console.error(
+            "[Gateway] Failed to close upstream dispatcher:",
+            closeError,
+          );
+        }
       }
 
       const responseHeaders = buildClientHeaders(upstreamResponse.headers);
