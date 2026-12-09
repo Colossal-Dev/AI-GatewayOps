@@ -786,7 +786,48 @@ async function runTests() {
       );
     }
 
-    console.log("=== All 16 upstreamProxy verification tests PASSED ===");
+    // ---------------------------------------------
+    // TEST 17: Dispatcher cleanup after body timeout
+    // ---------------------------------------------
+    {
+      console.log("[Test 17] Dispatcher cleanup after body timeout");
+
+      let closeCalled = false;
+
+      const timeoutError = new Error("Upstream body timed out");
+      timeoutError.name = "TimeoutError";
+
+      const timedOutBody = new ReadableStream({
+        start(controller) {
+          controller.error(timeoutError);
+        },
+      });
+
+      const proxy = createUpstreamProxy({
+        fetcher: async () => ({
+          response: new Response(timedOutBody),
+          close: async () => {
+            closeCalled = true;
+          },
+        }),
+      });
+
+      const req = createMockReq({
+        upstreamUrl: "http://example.com",
+        url: "/body-timeout",
+      });
+
+      const res = createMockRes();
+      const error = await executeMiddleware(proxy, req, res);
+
+      assert.equal(error, timeoutError);
+      assert.equal(error.name, "TimeoutError");
+      assert.equal(closeCalled, true);
+
+      console.log("  -> PASS: Dispatcher closed after body-read timeout\n");
+    }
+
+    console.log("=== All 17 upstreamProxy verification tests PASSED ===");
   } finally {
     await upstream.close();
   }

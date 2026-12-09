@@ -47,13 +47,69 @@ export function createPinnedLookup(expectedHostname, addresses) {
   };
 }
 
+// Upstream timeout configuration.
+const UPSTREAM_HEADERS_TIMEOUT_MS = 10_000;
+const UPSTREAM_BODY_TIMEOUT_MS = 15_000;
+const UPSTREAM_TOTAL_TIMEOUT_MS = 30_000;
+
+/**
+ * Create an Undici dispatcher using previously validated IP addresses.
+ *
+ * Optional timeout overrides are provided for testing.
+ * Production uses the default timeout values.
+ *
+ * The caller must provide validated addresses.
+ */
+export function createUpstreamDispatcher(
+  hostname,
+  validatedAddresses,
+  {
+    headersTimeoutMs = UPSTREAM_HEADERS_TIMEOUT_MS,
+    bodyTimeoutMs = UPSTREAM_BODY_TIMEOUT_MS,
+  } = {},
+) {
+  if (
+    !Number.isSafeInteger(headersTimeoutMs) ||
+    headersTimeoutMs <= 0 ||
+    !Number.isSafeInteger(bodyTimeoutMs) ||
+    bodyTimeoutMs <= 0
+  ) {
+    throw new Error("Upstream dispatcher timeouts must be positive integers");
+  }
+
+  return new Agent({
+    headersTimeout: headersTimeoutMs,
+    bodyTimeout: bodyTimeoutMs,
+    connect: {
+      lookup: createPinnedLookup(hostname, validatedAddresses),
+    },
+  });
+}
+
 /**
  * Make an HTTP request using only validated DNS addresses.
  *
  * The caller must consume the response body and then
  * close the returned dispatcher.
  */
-export async function secureFetch(url, options = {}, lookupFunction = lookup) {
+
+export async function secureFetch(
+  url,
+  options = {},
+  lookupFunction = lookup,
+  testConfig = {},
+) {
+  const { totalTimeoutMs = UPSTREAM_TOTAL_TIMEOUT_MS, fetchFunction = fetch } =
+    testConfig;
+
+  if (!Number.isSafeInteger(totalTimeoutMs) || totalTimeoutMs <= 0) {
+    throw new Error("Total timeout must be a positive integer");
+  }
+
+  if (typeof fetchFunction !== "function") {
+    throw new Error("Fetch function must be a function");
+  }
+
   const targetUrl = new URL(url);
 
   if (!["http:", "https:"].includes(targetUrl.protocol)) {
@@ -64,22 +120,33 @@ export async function secureFetch(url, options = {}, lookupFunction = lookup) {
     throw new Error("Upstream URLs cannot contain credentials");
   }
 
+  // Start total timeout before DNS resolution.
+  const totalTimeoutSignal = AbortSignal.timeout(totalTimeoutMs);
+
   const hostname = targetUrl.hostname.replace(/^\[|\]$/g, "");
 
+  // Resolve and validate every DNS address before connecting.
   const validatedAddresses = await resolveAndValidateHostname(
     hostname,
     lookupFunction,
   );
 
-  const dispatcher = new Agent({
-    connect: {
-      lookup: createPinnedLookup(hostname, validatedAddresses),
-    },
-  });
+  // Create dispatcher using only validated addresses.
+  const dispatcher = createUpstreamDispatcher(hostname, validatedAddresses);
 
   try {
-    const response = await fetch(targetUrl, {
+    const signals = [totalTimeoutSignal];
+
+    if (options.signal) {
+      signals.push(options.signal);
+    }
+
+    const signal =
+      signals.length === 1 ? totalTimeoutSignal : AbortSignal.any(signals);
+
+    const response = await fetchFunction(targetUrl, {
       ...options,
+      signal,
       dispatcher,
       redirect: "manual",
     });

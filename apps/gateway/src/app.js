@@ -6,6 +6,7 @@ import apiKeyAuth from "./middleware/apiKeyAuth.js";
 import rateLimiter from "./middleware/rateLimiter.js";
 import routeMatcher from "./middleware/routeMatcher.js";
 import upstreamProxy from "./middleware/upstreamProxy.js";
+import errorHandler from "./middleware/errorHandler.js";
 
 export function createApp({ upstreamProxyMiddleware = upstreamProxy } = {}) {
   const app = express();
@@ -35,44 +36,8 @@ export function createApp({ upstreamProxyMiddleware = upstreamProxy } = {}) {
   app.use("/proxy", proxyMiddleware);
   app.use(proxyMiddleware);
 
-  // Centralized error handler
-  app.use((err, req, res, next) => {
-    // eslint-disable-line no-unused-vars
-    const isUpstreamNetworkError =
-      err.name === "FetchError" ||
-      err.code === "ECONNREFUSED" ||
-      err.code === "ENOTFOUND" ||
-      err.cause?.code === "ECONNREFUSED" ||
-      err.cause?.code === "ENOTFOUND" ||
-      (err instanceof TypeError && err.message === "fetch failed");
-
-    const statusCode = Number.isInteger(err.statusCode || err.status)
-      ? err.statusCode || err.status
-      : isUpstreamNetworkError
-        ? 502
-        : 500;
-
-    const errorCode =
-      err.code && typeof err.code === "string" && isNaN(Number(err.code))
-        ? err.code
-        : statusCode === 502
-          ? "BAD_GATEWAY"
-          : "INTERNAL_SERVER_ERROR";
-
-    console.error(
-      `[Gateway Error] [${req.method} ${req.originalUrl || req.url}]: ${err.stack || err.message}`,
-    );
-
-    return res.status(statusCode).json({
-      success: false,
-      error: {
-        code: errorCode,
-        message: isUpstreamNetworkError
-          ? "Upstream service is unreachable or unavailable"
-          : err.message || "An unexpected error occurred",
-      },
-    });
-  });
+  // Centralized error handler (must remain last)
+  app.use(errorHandler);
 
   return app;
 }
