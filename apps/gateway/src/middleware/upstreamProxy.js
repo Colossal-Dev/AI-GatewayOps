@@ -138,7 +138,27 @@ function buildUpstreamUrl(req) {
  * Filter headers that must not be forwarded.
  */
 function filterHeaders(headers, additionalExcluded = []) {
-  const excluded = new Set([...HOP_BY_HOP_HEADERS, ...additionalExcluded]);
+  const excluded = new Set(
+    [...HOP_BY_HOP_HEADERS, ...additionalExcluded].map((name) =>
+      name.toLowerCase(),
+    ),
+  );
+
+  // The Connection header can nominate additional
+  // hop-by-hop headers dynamically.
+  const connectionHeader = headers.connection;
+
+  if (typeof connectionHeader === "string") {
+    const connectionTokens = connectionHeader.split(",");
+
+    for (const token of connectionTokens) {
+      const headerName = token.trim().toLowerCase();
+
+      if (headerName) {
+        excluded.add(headerName);
+      }
+    }
+  }
 
   const result = {};
 
@@ -243,10 +263,26 @@ async function readUpstreamResponseBody(response, method, maxResponseBytes) {
  * Prepare upstream response headers for the client.
  */
 function buildClientHeaders(upstreamHeaders) {
+  const excluded = new Set(HOP_BY_HOP_HEADERS);
+
+  // Read the upstream Connection header. It may nominate
+  // additional headers that must not reach the client.
+  const connectionHeader = upstreamHeaders.get("connection");
+
+  if (connectionHeader) {
+    for (const token of connectionHeader.split(",")) {
+      const headerName = token.trim().toLowerCase();
+
+      if (headerName) {
+        excluded.add(headerName);
+      }
+    }
+  }
+
   const headers = {};
 
   upstreamHeaders.forEach((value, name) => {
-    if (!HOP_BY_HOP_HEADERS.has(name.toLowerCase())) {
+    if (!excluded.has(name.toLowerCase())) {
       headers[name] = value;
     }
   });

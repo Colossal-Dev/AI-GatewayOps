@@ -255,6 +255,12 @@ async function runTests() {
         headers: {
           "Content-Type": "application/json",
           "X-Upstream-Header": "gateway-test",
+
+          // These headers are connection-specific and must not
+          // be forwarded to the gateway client.
+          Connection: "X-Internal-Response, X-Debug-Response",
+          "X-Internal-Response": "internal-secret",
+          "X-Debug-Response": "debug-enabled",
         },
         body: JSON.stringify({
           message: "hello from upstream",
@@ -286,6 +292,23 @@ async function runTests() {
       assert.equal(res.statusCode, 200);
 
       assert.equal(res.getHeader("x-upstream-header"), "gateway-test");
+      assert.equal(
+        res.getHeader("connection"),
+        undefined,
+        "Connection header must not reach the client",
+      );
+
+      assert.equal(
+        res.getHeader("x-internal-response"),
+        undefined,
+        "Headers nominated by upstream Connection must not reach the client",
+      );
+
+      assert.equal(
+        res.getHeader("x-debug-response"),
+        undefined,
+        "All dynamically nominated response headers must be filtered",
+      );
 
       assert.deepEqual(JSON.parse(res.body.toString()), {
         message: "hello from upstream",
@@ -403,10 +426,12 @@ async function runTests() {
     }
 
     // ---------------------------------------------
-    // TEST 6: Sensitive header filtering
+    // TEST 6: Sensitive and dynamic hop-by-hop header filtering
     // ---------------------------------------------
     {
-      console.log("[Test 6] Sensitive headers are not forwarded");
+      console.log(
+        "[Test 6] Sensitive and dynamic hop-by-hop headers are not forwarded",
+      );
 
       const req = createMockReq({
         upstreamUrl: upstream.baseUrl,
@@ -415,6 +440,12 @@ async function runTests() {
           "x-api-key": "gw_key_123.super_secret_token",
           authorization: "Bearer internal-jwt",
           "user-agent": "AI-Gateway-Client",
+
+          // Connection nominates additional headers that must not
+          // be forwarded to the upstream server.
+          connection: "keep-alive, X-Internal-Token, X-Debug-Mode",
+          "x-internal-token": "internal-secret",
+          "x-debug-mode": "enabled",
         },
       });
 
@@ -426,19 +457,43 @@ async function runTests() {
 
       const lastReq = upstream.getLastRequest();
 
+      // Gateway credentials must never reach upstream.
       assert.equal(
         lastReq.headers["x-api-key"],
         undefined,
         "X-API-Key must never reach upstream",
       );
 
+      // Static hop-by-hop headers must be removed.
+      assert.notEqual(
+        lastReq.headers.connection,
+        "keep-alive, X-Internal-Token, X-Debug-Mode",
+        "The original client Connection header must not reach upstream",
+      );
+
+      // Dynamically nominated headers must also be removed.
+      assert.equal(
+        lastReq.headers["x-internal-token"],
+        undefined,
+        "Headers nominated by Connection must never reach upstream",
+      );
+
+      assert.equal(
+        lastReq.headers["x-debug-mode"],
+        undefined,
+        "All headers nominated by Connection must be removed",
+      );
+
+      // Normal end-to-end headers must remain.
       assert.equal(lastReq.headers.authorization, "Bearer internal-jwt");
 
       assert.equal(lastReq.headers["user-agent"], "AI-Gateway-Client");
 
       assert.equal(lastReq.headers["x-request-id"], "test-request-id");
 
-      console.log("  -> PASS: API key stripped and request ID forwarded\n");
+      console.log(
+        "  -> PASS: Sensitive and dynamically nominated headers filtered\n",
+      );
     }
 
     // ---------------------------------------------

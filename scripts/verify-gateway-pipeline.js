@@ -438,10 +438,73 @@ async function runTests() {
     }
 
     // ---------------------------------------------------------
-    // Test 9: Upstream Failure
+    // Test 9: Oversized JSON Request
     // ---------------------------------------------------------
     {
-      console.log("[Test 9] Upstream Failure");
+      console.log("[Test 9] Oversized JSON Request");
+
+      const oversizedPayload = JSON.stringify({
+        data: "a".repeat(1024 * 1024),
+      });
+
+      const previousRequest = upstream.getLastRequest();
+
+      const res = await fetch(`${gateway.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": `${mockActiveApiKey.keyId}.${testSecret}`,
+        },
+        body: oversizedPayload,
+      });
+
+      const body = await res.json();
+
+      assert.equal(res.status, 413);
+      assert.equal(body.success, false);
+      assert.equal(upstream.getLastRequest(), previousRequest);
+
+      console.log(
+        "  -> PASS: Oversized JSON rejected with 413 before reaching upstream\n",
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Test 10: Oversized URL-Encoded Request
+    // ---------------------------------------------------------
+    {
+      console.log("[Test 10] Oversized URL-Encoded Request");
+
+      const oversizedPayload = new URLSearchParams({
+        data: "a".repeat(1024 * 1024),
+      }).toString();
+
+      const previousRequest = upstream.getLastRequest();
+
+      const res = await fetch(`${gateway.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-API-Key": `${mockActiveApiKey.keyId}.${testSecret}`,
+        },
+        body: oversizedPayload,
+      });
+
+      const body = await res.json();
+
+      assert.equal(res.status, 413);
+      assert.equal(body.success, false);
+      assert.equal(upstream.getLastRequest(), previousRequest);
+
+      console.log(
+        "  -> PASS: Oversized URL-encoded request rejected with 413 before reaching upstream\n",
+      );
+    }
+    // ---------------------------------------------------------
+    // Test 11: Upstream Failure
+    // ---------------------------------------------------------
+    {
+      console.log("[Test 11] Upstream Failure");
 
       const usersRoute = mockRoutes.find(
         (route) => route._id === "route_users_detail",
@@ -470,7 +533,7 @@ async function runTests() {
       console.log("  -> PASS: Upstream failure handled as 502 BAD_GATEWAY\n");
     }
 
-    console.log("=== ALL 9 GATEWAY PIPELINE VERIFICATION TESTS PASSED! ===\n");
+    console.log("=== ALL 11 GATEWAY PIPELINE VERIFICATION TESTS PASSED! ===\n");
   } finally {
     // Restore original database methods
     APIKey.findOne = originalApiKeyFindOne;

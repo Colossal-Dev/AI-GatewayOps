@@ -15,9 +15,14 @@ export function createApp({ upstreamProxyMiddleware = upstreamProxy } = {}) {
   app.use(requestId);
   app.use(requestLogger);
 
-  // Body parsing
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  // Body parsing (1 MiB maximum request body)
+  app.use(express.json({ limit: "1mb" }));
+  app.use(
+    express.urlencoded({
+      extended: true,
+      limit: "1mb",
+    }),
+  );
 
   // Public health check routes
   app.use("/api/health", healthRoutes);
