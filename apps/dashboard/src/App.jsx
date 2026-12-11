@@ -8,6 +8,9 @@ import DashboardLayout from "./components/layout/DashboardLayout.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import Overview from "./pages/Overview.jsx";
+import PublicRoute from "./components/common/PublicRoute.jsx";
+import Projects from "./pages/Projects.jsx";
+import ApiKeys from "./pages/ApiKeys.jsx";
 
 function ComingSoon({ title }) {
   return (
@@ -22,19 +25,21 @@ function App() {
   return (
     <Routes>
       {/* Public routes */}
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
+      <Route element={<PublicRoute />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Route>
 
       {/* Protected dashboard routes */}
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<DashboardLayout />}>
           <Route index element={<Overview />} />
 
-          <Route path="projects" element={<ComingSoon title="Projects" />} />
+          <Route path="projects" element={<Projects />} />
 
           <Route path="routes" element={<ComingSoon title="API Routes" />} />
 
-          <Route path="api-keys" element={<ComingSoon title="API Keys" />} />
+          <Route path="api-keys" element={<ApiKeys />} />
 
           <Route path="analytics" element={<ComingSoon title="Analytics" />} />
         </Route>

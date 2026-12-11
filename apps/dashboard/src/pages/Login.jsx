@@ -50,6 +50,16 @@ function Login() {
 
     try {
       await login(form);
+
+      // Clear login form after successful authentication
+      setForm({
+        email: "",
+        password: "",
+      });
+
+      setShowPassword(false);
+      setCapsLockOn(false);
+
       toast.success("Login successful!");
       navigate(redirectTo, { replace: true });
     } catch (err) {
@@ -58,7 +68,6 @@ function Login() {
       setSubmitting(false);
     }
   }
-
   return (
     <main className={`auth-page theme-${theme}`}>
       <section className="auth-card">
@@ -96,7 +105,12 @@ function Login() {
               type="email"
               placeholder="Enter your email"
               value={form.email}
-              onChange={handleChange}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  email: event.target.value,
+                }))
+              }
               autoComplete="off"
               required
             />
@@ -116,7 +130,7 @@ function Login() {
                 onKeyDown={handlePasswordKey}
                 onKeyUp={handlePasswordKey}
                 onBlur={() => setCapsLockOn(false)}
-                autoComplete="off"
+                autoComplete="new-password"
                 required
               />
 
