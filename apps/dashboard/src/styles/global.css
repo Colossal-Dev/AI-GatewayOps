@@ -2706,3 +2706,96 @@ tbody tr:last-child td {
   color: var(--text);
   border-color: var(--accent);
 }
+
+/* =========================================
+   API ROUTES MODAL - SCROLL LAYOUT FIX
+   Scoped only to the API Routes modal.
+========================================= */
+
+.project-modal.route-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.project-modal.route-modal > .project-modal-header {
+  flex: 0 0 auto;
+}
+
+.project-modal.route-modal > form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+
+.project-modal.route-modal .project-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 8px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.project-modal.route-modal .project-modal-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.project-modal.route-modal .project-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.project-modal.route-modal .project-modal-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 20px;
+  background: var(--border);
+  background-clip: padding-box;
+}
+
+.project-modal.route-modal .project-modal-body::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  background-clip: padding-box;
+}
+
+.project-modal.route-modal .project-modal-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 19px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+@media (max-width: 600px) {
+  .project-modal.route-modal {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 21px 18px;
+    overflow: hidden;
+  }
+
+  .project-modal.route-modal .project-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .project-modal.route-modal .project-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .project-modal.route-modal .project-modal-actions button {
+    width: 100%;
+  }
+}

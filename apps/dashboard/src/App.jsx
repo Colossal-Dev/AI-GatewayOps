@@ -11,6 +11,7 @@ import Overview from "./pages/Overview.jsx";
 import PublicRoute from "./components/common/PublicRoute.jsx";
 import Projects from "./pages/Projects.jsx";
 import ApiKeys from "./pages/ApiKeys.jsx";
+import RoutesPage from "./pages/Routes.jsx";
 
 function ComingSoon({ title }) {
   return (
@@ -37,7 +38,7 @@ function App() {
 
           <Route path="projects" element={<Projects />} />
 
-          <Route path="routes" element={<ComingSoon title="API Routes" />} />
+          <Route path="routes" element={<RoutesPage />} />
 
           <Route path="api-keys" element={<ApiKeys />} />
 
