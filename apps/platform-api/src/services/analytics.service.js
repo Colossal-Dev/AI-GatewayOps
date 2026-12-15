@@ -172,6 +172,88 @@ async function getStatusCodeDistribution(projectIds, startDate, endDate) {
   ]);
 }
 
+async function getTopRoutes(projectIds, startDate, endDate) {
+  return RequestLog.aggregate([
+    {
+      $match: {
+        ...buildMatch(projectIds, startDate, endDate),
+        routeId: { $ne: null },
+      },
+    },
+    {
+      $group: {
+        _id: {
+          routeId: "$routeId",
+          method: "$method",
+        },
+        totalRequests: { $sum: 1 },
+
+        averageLatencyMs: {
+          $avg: "$durationMs",
+        },
+
+        errorRequests: {
+          $sum: {
+            $cond: [{ $gte: ["$statusCode", 400] }, 1, 0],
+          },
+        },
+      },
+    },
+    {
+      $lookup: {
+        from: "routes",
+        localField: "_id.routeId",
+        foreignField: "_id",
+        as: "route",
+      },
+    },
+    {
+      $unwind: "$route",
+    },
+    {
+      $project: {
+        _id: 0,
+        routeId: "$_id.routeId",
+        method: "$_id.method",
+        path: "$route.path",
+        totalRequests: 1,
+        errorRequests: 1,
+
+        averageLatencyMs: {
+          $round: ["$averageLatencyMs", 2],
+        },
+
+        successRate: {
+          $round: [
+            {
+              $multiply: [
+                {
+                  $divide: [
+                    {
+                      $subtract: ["$totalRequests", "$errorRequests"],
+                    },
+                    "$totalRequests",
+                  ],
+                },
+                100,
+              ],
+            },
+            2,
+          ],
+        },
+      },
+    },
+    {
+      $sort: {
+        totalRequests: -1,
+      },
+    },
+    {
+      $limit: 10,
+    },
+  ]);
+}
+
 async function getRecentRequests(projectIds, startDate, endDate, limit = 20) {
   return RequestLog.find(buildMatch(projectIds, startDate, endDate))
     .select(
@@ -255,6 +337,72 @@ async function getProjectOverview(project, query) {
     overview,
   };
 }
+async function getProjectTopRoutes(project, query) {
+  const { startDate, endDate } = getDateRange(query);
+
+  const topRoutes = await getTopRoutes([project._id], startDate, endDate);
+
+  return {
+    projectId: project._id,
+    dateRange: {
+      from: startDate,
+      to: endDate,
+    },
+    topRoutes,
+  };
+}
+async function getProjectRecentRequests(project, query) {
+  const { startDate, endDate } = getDateRange(query);
+
+  const limit = getRecentLimit(query.limit);
+
+  const recentRequests = await getRecentRequests(
+    [project._id],
+    startDate,
+    endDate,
+    limit,
+  );
+
+  return {
+    projectId: project._id,
+    dateRange: {
+      from: startDate,
+      to: endDate,
+    },
+    recentRequests,
+  };
+}
+async function getProjectSection(project, query, section) {
+  const { startDate, endDate } = getDateRange(query);
+
+  let data;
+
+  switch (section) {
+    case "requests":
+      data = await getRequestVolume([project._id], startDate, endDate);
+      break;
+
+    case "statusCodes":
+      data = await getStatusCodeDistribution([project._id], startDate, endDate);
+      break;
+
+    default:
+      throw new ApiError(
+        400,
+        "INVALID_ANALYTICS_SECTION",
+        "Invalid project analytics section",
+      );
+  }
+
+  return {
+    projectId: project._id,
+    dateRange: {
+      from: startDate,
+      to: endDate,
+    },
+    [section]: data,
+  };
+}
 
 async function getGlobalSection(user, query, section) {
   const { startDate, endDate } = getDateRange(query);
@@ -288,4 +436,11 @@ async function getGlobalSection(user, query, section) {
   }
 }
 
-export { getGlobalAnalytics, getGlobalSection, getProjectOverview };
+export {
+  getGlobalAnalytics,
+  getGlobalSection,
+  getProjectOverview,
+  getProjectSection,
+  getProjectTopRoutes,
+  getProjectRecentRequests,
+};
