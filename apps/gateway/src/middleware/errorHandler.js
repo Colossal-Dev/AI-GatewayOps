@@ -45,6 +45,26 @@ export default function errorHandler(err, req, res, next) {
             ? "BAD_GATEWAY"
             : "INTERNAL_SERVER_ERROR";
 
+  // Create a safe, user-facing error message.
+  const errorMessage = isUpstreamTimeout
+    ? "Upstream service timed out"
+    : isDnsResolutionError
+      ? "Unable to resolve upstream hostname"
+      : errorCode === "UPSTREAM_IP_NOT_ALLOWED"
+        ? "Upstream IP address is not allowed"
+        : isUpstreamNetworkError
+          ? "Upstream service is unreachable or unavailable"
+          : statusCode >= 500
+            ? "An unexpected error occurred"
+            : err.message || "An unexpected error occurred";
+
+  // Attach safe error metadata for the request logger.
+  // Do not attach raw exception messages or stack traces.
+  req.gatewayError = {
+    code: errorCode,
+    message: errorMessage,
+  };
+
   console.error(
     `[Gateway Error] [${req.method} ${req.originalUrl || req.url}]: ${
       err.stack || err.message
@@ -55,15 +75,7 @@ export default function errorHandler(err, req, res, next) {
     success: false,
     error: {
       code: errorCode,
-      message: isUpstreamTimeout
-        ? "Upstream service timed out"
-        : isDnsResolutionError
-          ? "Unable to resolve upstream hostname"
-          : errorCode === "UPSTREAM_IP_NOT_ALLOWED"
-            ? "Upstream IP address is not allowed"
-            : isUpstreamNetworkError
-              ? "Upstream service is unreachable or unavailable"
-              : err.message || "An unexpected error occurred",
+      message: errorMessage,
     },
   });
 }

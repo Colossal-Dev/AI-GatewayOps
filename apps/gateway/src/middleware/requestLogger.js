@@ -59,6 +59,8 @@ export function extractLogData(req, res, durationMs) {
     route: req.routeConfig?.path || null,
 
     statusCode: res.statusCode || 200,
+    errorCode: req.gatewayError?.code || null,
+    errorMessage: req.gatewayError?.message || null,
     durationMs: Number(durationMs.toFixed(2)),
     cacheStatus: res.getHeader?.("X-Gateway-Cache") || "UNKNOWN",
   };

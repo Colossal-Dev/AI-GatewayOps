@@ -40,7 +40,16 @@ const requestLogSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    errorCode: {
+      type: String,
+      default: null,
+    },
 
+    errorMessage: {
+      type: String,
+      default: null,
+      maxlength: 500,
+    },
     durationMs: {
       type: Number,
       required: true,
