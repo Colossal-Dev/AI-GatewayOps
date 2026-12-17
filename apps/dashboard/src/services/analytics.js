@@ -40,3 +40,19 @@ export async function getProjectAnalytics(
     dateRange: requests[0]?.data?.dateRange || null,
   };
 }
+
+// Generate or retrieve an AI explanation for a failed request.
+export async function explainRequestError(projectId, requestId) {
+  if (!projectId || !requestId) {
+    throw new Error("Project ID and request ID are required.");
+  }
+
+  const response = await apiRequest(
+    `/projects/${projectId}/requests/${requestId}/explain`,
+    {
+      method: "POST",
+    },
+  );
+
+  return response?.data;
+}

@@ -11,6 +11,7 @@
     "test:auth": "node scripts/verify-auth.js"
   },
   "dependencies": {
+    "@google/genai": "^3.10.0",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

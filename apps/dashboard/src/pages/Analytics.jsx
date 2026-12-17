@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../services/api.js";
-import { getProjectAnalytics } from "../services/analytics.js";
+import {
+  getProjectAnalytics,
+  explainRequestError,
+} from "../services/analytics.js";
 
 import TrafficChart from "../components/charts/TrafficChart.jsx";
 import StatusCodeChart from "../components/charts/StatusCodeChart.jsx";
@@ -10,7 +13,6 @@ import "../styles/analytics.css";
 function getDateDaysAgo(days) {
   const date = new Date();
   date.setDate(date.getDate() - days);
-
   return date.toISOString().slice(0, 10);
 }
 
@@ -32,7 +34,6 @@ function formatLatency(value) {
 
 function formatDate(value) {
   if (!value) return "—";
-
   return new Date(value).toLocaleString();
 }
 
@@ -40,23 +41,26 @@ function getStatusClass(statusCode) {
   if (statusCode >= 500) return "analytics-status-error";
   if (statusCode >= 400) return "analytics-status-warning";
   if (statusCode >= 300) return "analytics-status-info";
-
   return "analytics-status-success";
 }
 
 export default function Analytics() {
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
-
   const [from, setFrom] = useState(getDateDaysAgo(7));
   const [to, setTo] = useState(getToday());
-
   const [analytics, setAnalytics] = useState(null);
-
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
-
   const [error, setError] = useState("");
+
+  const [explanationModal, setExplanationModal] = useState({
+    open: false,
+    requestId: null,
+    loading: false,
+    data: null,
+    error: "",
+  });
 
   // Fetch projects when the page loads.
   useEffect(() => {
@@ -122,6 +126,47 @@ export default function Analytics() {
     fetchAnalytics();
   }, [fetchAnalytics]);
 
+  // Generate AI explanation for a failed request.
+  async function handleExplainError(requestId) {
+    setExplanationModal({
+      open: true,
+      requestId,
+      loading: true,
+      data: null,
+      error: "",
+    });
+
+    try {
+      const result = await explainRequestError(selectedProjectId, requestId);
+
+      setExplanationModal({
+        open: true,
+        requestId,
+        loading: false,
+        data: result,
+        error: "",
+      });
+    } catch (err) {
+      setExplanationModal({
+        open: true,
+        requestId,
+        loading: false,
+        data: null,
+        error: err.message || "Unable to generate error explanation.",
+      });
+    }
+  }
+
+  function closeExplanationModal() {
+    setExplanationModal({
+      open: false,
+      requestId: null,
+      loading: false,
+      data: null,
+      error: "",
+    });
+  }
+
   function handlePreset(days) {
     setFrom(getDateDaysAgo(days));
     setTo(getToday());
@@ -149,7 +194,6 @@ export default function Analytics() {
       <section className="analytics-filters">
         <div className="analytics-filter-group">
           <label htmlFor="analytics-project">Project</label>
-
           <select
             id="analytics-project"
             value={selectedProjectId}
@@ -165,7 +209,6 @@ export default function Analytics() {
 
         <div className="analytics-filter-group">
           <label htmlFor="analytics-from">From</label>
-
           <input
             id="analytics-from"
             type="date"
@@ -177,7 +220,6 @@ export default function Analytics() {
 
         <div className="analytics-filter-group">
           <label htmlFor="analytics-to">To</label>
-
           <input
             id="analytics-to"
             type="date"
@@ -299,6 +341,7 @@ export default function Analytics() {
                                 {route.method}
                               </span>
                             </td>
+
                             <td>{route.path}</td>
                             <td>{formatNumber(route.totalRequests)}</td>
                             <td>{formatNumber(route.errorRequests)}</td>
@@ -333,6 +376,7 @@ export default function Analytics() {
                           <th>Duration</th>
                           <th>Cache</th>
                           <th>Time</th>
+                          <th>Actions</th>
                         </tr>
                       </thead>
 
@@ -341,6 +385,7 @@ export default function Analytics() {
                           <tr key={request.requestId}>
                             <td>{request.method}</td>
                             <td>{request.path}</td>
+
                             <td>
                               <span
                                 className={`analytics-status ${getStatusClass(
@@ -350,9 +395,37 @@ export default function Analytics() {
                                 {request.statusCode}
                               </span>
                             </td>
+
                             <td>{formatLatency(request.durationMs)}</td>
+
                             <td>{request.cacheStatus || "UNKNOWN"}</td>
+
                             <td>{formatDate(request.createdAt)}</td>
+
+                            <td>
+                              {request.statusCode >= 400 ? (
+                                <button
+                                  type="button"
+                                  className="analytics-explain-button"
+                                  onClick={() =>
+                                    handleExplainError(request.requestId)
+                                  }
+                                  disabled={
+                                    explanationModal.loading &&
+                                    explanationModal.requestId ===
+                                      request.requestId
+                                  }
+                                >
+                                  {explanationModal.loading &&
+                                  explanationModal.requestId ===
+                                    request.requestId
+                                    ? "Generating..."
+                                    : "Explain Error"}
+                                </button>
+                              ) : (
+                                <span className="analytics-no-action">—</span>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -363,6 +436,96 @@ export default function Analytics() {
             </>
           )}
         </>
+      )}
+
+      {/* AI Error Explanation Modal */}
+      {explanationModal.open && (
+        <div
+          className="analytics-modal-overlay"
+          onClick={closeExplanationModal}
+        >
+          <div
+            className="analytics-explanation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="analytics-explanation-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="analytics-modal-header">
+              <div>
+                <h2 id="analytics-explanation-title">AI Error Explanation</h2>
+
+                <p>Understand what went wrong with this API request.</p>
+              </div>
+
+              <button
+                type="button"
+                className="analytics-modal-close"
+                onClick={closeExplanationModal}
+                aria-label="Close explanation"
+              >
+                &times;
+              </button>
+            </div>
+
+            {explanationModal.loading && (
+              <div className="analytics-explanation-loading">
+                <div className="analytics-spinner" />
+                <p>Analyzing the error with AI...</p>
+                <span>This may take a few seconds.</span>
+              </div>
+            )}
+
+            {explanationModal.error && (
+              <div className="analytics-explanation-error">
+                {explanationModal.error}
+              </div>
+            )}
+
+            {explanationModal.data?.explanation && (
+              <div className="analytics-explanation-content">
+                <div className="analytics-cache-indicator">
+                  {explanationModal.data.cached
+                    ? "Retrieved from MongoDB cache"
+                    : "New explanation generated by Gemini"}
+                </div>
+
+                <div className="analytics-explanation-section">
+                  <h3>What happened?</h3>
+                  <p>{explanationModal.data.explanation.summary}</p>
+                </div>
+
+                <div className="analytics-explanation-section">
+                  <h3>Likely cause</h3>
+                  <p>{explanationModal.data.explanation.likelyCause}</p>
+                </div>
+
+                <div className="analytics-explanation-section">
+                  <h3>Impact</h3>
+                  <p>{explanationModal.data.explanation.impact}</p>
+                </div>
+
+                <div className="analytics-explanation-section">
+                  <h3>Recommended checks</h3>
+
+                  <ul>
+                    {explanationModal.data.explanation.recommendedChecks.map(
+                      (check, index) => (
+                        <li key={index}>{check}</li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            <div className="analytics-modal-footer">
+              <button type="button" onClick={closeExplanationModal}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

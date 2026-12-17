@@ -5,6 +5,7 @@ import * as projectController from "../controllers/project.controller.js";
 import apiKeyRoutes from "./apiKey.routes.js";
 import routeRoutes from "./route.routes.js";
 import projectAnalyticsRoutes from "./project-analytics.routes.js";
+import * as errorExplainerController from "../controllers/error-explainer.controller.js";
 
 const router = Router();
 
@@ -15,7 +16,11 @@ router.use(
   validateProjectAccess,
   projectAnalyticsRoutes,
 );
-
+router.post(
+  "/:projectId/requests/:requestId/explain",
+  validateProjectAccess,
+  errorExplainerController.explainRequest,
+);
 // Top-level Project Management Endpoints
 router.post("/", projectController.createProject);
 router.get("/", projectController.listProjects);
