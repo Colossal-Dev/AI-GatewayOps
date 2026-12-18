@@ -1,0 +1,145 @@
+import OpenAI from "openai";
+import env from "../../../config/env.js";
+
+let openaiClient = null;
+
+function getOpenAIClient() {
+  if (!env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY is not configured");
+  }
+
+  if (!openaiClient) {
+    openaiClient = new OpenAI({
+      apiKey: env.OPENAI_API_KEY,
+    });
+  }
+
+  return openaiClient;
+}
+
+function validateExplanation(explanation) {
+  if (
+    !explanation ||
+    typeof explanation !== "object" ||
+    typeof explanation.summary !== "string" ||
+    typeof explanation.likelyCause !== "string" ||
+    typeof explanation.impact !== "string" ||
+    !Array.isArray(explanation.recommendedChecks) ||
+    !explanation.recommendedChecks.every((check) => typeof check === "string")
+  ) {
+    throw new Error("OpenAI returned an invalid explanation structure");
+  }
+
+  const result = {
+    summary: explanation.summary.trim(),
+    likelyCause: explanation.likelyCause.trim(),
+    impact: explanation.impact.trim(),
+    recommendedChecks: explanation.recommendedChecks.map((check) =>
+      check.trim(),
+    ),
+  };
+
+  if (
+    !result.summary ||
+    !result.likelyCause ||
+    !result.impact ||
+    result.recommendedChecks.length === 0 ||
+    result.recommendedChecks.some((check) => !check)
+  ) {
+    throw new Error("OpenAI returned incomplete explanation fields");
+  }
+
+  return result;
+}
+
+async function explainError(errorContext) {
+  if (
+    !errorContext ||
+    typeof errorContext !== "object" ||
+    Array.isArray(errorContext)
+  ) {
+    throw new Error("A valid error context is required");
+  }
+
+  const ai = getOpenAIClient();
+
+  const response = await ai.responses.create({
+    model: env.OPENAI_MODEL,
+
+    instructions: `
+      You are an experienced backend engineer helping developers
+      understand API Gateway errors.
+
+      Explain errors in simple, technically accurate language.
+      Use only the supplied error context.
+      Do not invent details that are not provided.
+
+      Return a structured JSON explanation containing:
+      - summary: What happened.
+      - likelyCause: The most likely cause.
+      - impact: The possible impact.
+      - recommendedChecks: Practical debugging steps.
+
+      If the available information is insufficient to identify
+      the exact cause, clearly state that in likelyCause.
+    `,
+
+    input: JSON.stringify(errorContext),
+
+    text: {
+      format: {
+        type: "json_schema",
+        name: "error_explanation",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: {
+            summary: {
+              type: "string",
+            },
+            likelyCause: {
+              type: "string",
+            },
+            impact: {
+              type: "string",
+            },
+            recommendedChecks: {
+              type: "array",
+              items: {
+                type: "string",
+              },
+            },
+          },
+          required: ["summary", "likelyCause", "impact", "recommendedChecks"],
+          additionalProperties: false,
+        },
+      },
+    },
+
+    temperature: 0.2,
+    max_output_tokens: 1200,
+    store: false,
+  });
+
+  const output = response.output_text?.trim();
+
+  if (!output) {
+    throw new Error("OpenAI returned an empty explanation");
+  }
+
+  let parsedExplanation;
+
+  try {
+    parsedExplanation = JSON.parse(output);
+  } catch {
+    throw new Error("OpenAI returned invalid JSON");
+  }
+
+  return validateExplanation(parsedExplanation);
+}
+
+export { explainError };
+
+export default {
+  explainError,
+};

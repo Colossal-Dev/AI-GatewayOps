@@ -15,10 +15,11 @@ async function explainRequest(req, res, next) {
         requestId,
         explanation: result.explanation,
         cached: result.cached,
+        provider: result.provider,
+        model: result.model,
       },
     });
   } catch (error) {
-    // Convert known service errors into appropriate HTTP responses.
     if (error.code === "REQUEST_LOG_NOT_FOUND") {
       error.statusCode = 404;
     } else if (error.code === "REQUEST_NOT_FAILED") {

@@ -876,3 +876,9 @@
   cursor: not-allowed;
   transform: none;
 }
+.analytics-page .analytics-cache-indicator {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}

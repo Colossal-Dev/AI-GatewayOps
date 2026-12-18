@@ -42,6 +42,11 @@ const env = {
   AI_PROVIDER: process.env.AI_PROVIDER || "gemini",
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || null,
   GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+  GROQ_API_KEY: process.env.GROQ_API_KEY || null,
+  GROQ_MODEL: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY || null,
+  OPENAI_MODEL: process.env.OPENAI_MODEL || "gpt-4o-mini",
+
   isProduction,
   isDevelopment,
   isTest,
