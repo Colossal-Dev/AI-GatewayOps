@@ -13,6 +13,7 @@ import Projects from "./pages/Projects.jsx";
 import ApiKeys from "./pages/ApiKeys.jsx";
 import RoutesPage from "./pages/Routes.jsx";
 import Analytics from "./pages/Analytics.jsx";
+import Documentation from "./pages/Documentation.jsx";
 
 function ComingSoon({ title }) {
   return (
@@ -44,6 +45,8 @@ function App() {
           <Route path="api-keys" element={<ApiKeys />} />
 
           <Route path="analytics" element={<Analytics />} />
+
+          <Route path="documentation" element={<Documentation />} />
         </Route>
       </Route>
 

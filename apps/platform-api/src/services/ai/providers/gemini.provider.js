@@ -136,8 +136,127 @@ async function explainError(errorContext) {
   return validateExplanation(parsedExplanation);
 }
 
-export { explainError };
+// Generate descriptions for registered API routes.
+async function generateDocumentation(routeContext) {
+  if (
+    !routeContext ||
+    typeof routeContext !== "object" ||
+    Array.isArray(routeContext) ||
+    !Array.isArray(routeContext.routes) ||
+    routeContext.routes.length === 0
+  ) {
+    throw new Error("A valid route context is required");
+  }
+
+  const ai = getGeminiClient();
+
+  const interaction = await ai.interactions.create({
+    model: env.GEMINI_MODEL,
+    store: false,
+
+    system_instruction: `
+      You are an expert API documentation engineer.
+
+      Your task is to generate descriptive information for
+      registered REST API endpoints.
+
+      IMPORTANT:
+      The backend constructs the final OpenAPI document.
+      You must ONLY generate descriptions for the supplied routes.
+
+      STRICT RULES:
+
+      1. Return valid JSON only.
+      2. Return an object containing an "operations" array.
+      3. Include exactly one operation for every supplied route.
+      4. Copy each supplied HTTP method exactly.
+      5. Copy each supplied route path exactly.
+      6. Do not rename, normalize, modify, or invent paths.
+      7. Each operation must contain:
+         - method
+         - path
+         - summary
+         - description
+      8. Write concise, meaningful summaries and descriptions.
+      9. Use only the supplied project and route information.
+      10. Do not invent request bodies, parameters, response schemas,
+          authentication requirements, or response status codes.
+      11. Do not include upstream URLs, API keys, credentials,
+          request logs, or internal infrastructure information.
+      12. Do not generate OpenAPI version, info, servers, paths,
+          responses, or any other OpenAPI document structure.
+      13. If endpoint behavior is unclear, explicitly mention
+          that its behavior is not specified in the supplied route configuration.
+    `,
+
+    input: JSON.stringify(routeContext),
+
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: {
+          operations: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                method: {
+                  type: "string",
+                },
+                path: {
+                  type: "string",
+                },
+                summary: {
+                  type: "string",
+                },
+                description: {
+                  type: "string",
+                },
+              },
+              required: ["method", "path", "summary", "description"],
+            },
+          },
+        },
+        required: ["operations"],
+      },
+    },
+
+    generation_config: {
+      temperature: 0.2,
+      max_output_tokens: 3000,
+    },
+  });
+
+  const output = interaction.output_text?.trim();
+
+  if (!output) {
+    throw new Error("Gemini returned empty API documentation descriptions");
+  }
+
+  let parsedResult;
+
+  try {
+    parsedResult = JSON.parse(output);
+  } catch {
+    throw new Error("Gemini returned invalid documentation JSON");
+  }
+
+  if (
+    !parsedResult ||
+    typeof parsedResult !== "object" ||
+    !Array.isArray(parsedResult.operations)
+  ) {
+    throw new Error("Gemini returned an invalid operations structure");
+  }
+
+  return parsedResult.operations;
+}
+
+export { explainError, generateDocumentation };
 
 export default {
   explainError,
+  generateDocumentation,
 };

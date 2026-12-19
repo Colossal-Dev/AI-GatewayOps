@@ -9,6 +9,7 @@ const navigationGroups = [
       { label: "API Routes", path: "/dashboard/routes", icon: "⇄" },
       { label: "API Keys", path: "/dashboard/api-keys", icon: "⌘" },
       { label: "Analytics", path: "/dashboard/analytics", icon: "◷" },
+      { label: "Documentation", path: "/dashboard/documentation", icon: "▤" },
     ],
   },
 ];

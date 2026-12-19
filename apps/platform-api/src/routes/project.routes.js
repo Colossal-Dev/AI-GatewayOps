@@ -6,6 +6,7 @@ import apiKeyRoutes from "./apiKey.routes.js";
 import routeRoutes from "./route.routes.js";
 import projectAnalyticsRoutes from "./project-analytics.routes.js";
 import * as errorExplainerController from "../controllers/error-explainer.controller.js";
+import documentationRoutes from "./documentation.routes.js";
 
 const router = Router();
 
@@ -41,5 +42,12 @@ router.use("/:projectId/api-keys", validateProjectAccess, apiKeyRoutes);
 
 // Nested Route Management Endpoints -> /api/projects/:projectId/routes
 router.use("/:projectId/routes", validateProjectAccess, routeRoutes);
+
+// Nested API Documentation Endpoints -> /api/projects/:projectId/documentation
+router.use(
+  "/:projectId/documentation",
+  validateProjectAccess,
+  documentationRoutes,
+);
 
 export default router;

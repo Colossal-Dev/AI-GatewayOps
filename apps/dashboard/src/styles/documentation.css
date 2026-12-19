@@ -1,0 +1,567 @@
+/* =========================================
+   AI GATEWAYOPS - DOCUMENTATION PAGE
+   All styles scoped to .documentation-page
+========================================= */
+
+.documentation-page {
+  width: 100%;
+  max-width: 1500px;
+  min-width: 0;
+  margin: 0 auto;
+  color: var(--text);
+  box-sizing: border-box;
+}
+
+.documentation-page *,
+.documentation-page *::before,
+.documentation-page *::after {
+  box-sizing: border-box;
+}
+
+/* HEADER */
+
+.documentation-page .documentation-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 26px;
+}
+
+.documentation-page .documentation-header h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+
+.documentation-page .documentation-header p {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* PROJECT TOOLBAR */
+
+.documentation-page .documentation-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.documentation-page .documentation-project-select {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.documentation-page .documentation-project-select label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.documentation-page .documentation-project-select select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--background);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.documentation-page .documentation-project-select select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.documentation-page .documentation-project-select select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.documentation-page .documentation-project-select select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* BUTTONS */
+
+.documentation-page .documentation-generate-button,
+.documentation-page .documentation-regenerate-button,
+.documentation-page .documentation-copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 17px;
+  border: 1px solid #4f46e5;
+  border-radius: 8px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.documentation-page .documentation-generate-button:hover,
+.documentation-page .documentation-regenerate-button:hover,
+.documentation-page .documentation-copy-button:hover {
+  background: #4338ca;
+  border-color: #4338ca;
+  transform: translateY(-1px);
+}
+
+.documentation-page .documentation-generate-button:disabled,
+.documentation-page .documentation-regenerate-button:disabled,
+.documentation-page .documentation-copy-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* EMPTY STATE */
+
+.documentation-page .documentation-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 330px;
+  padding: 35px 22px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.documentation-page .documentation-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin-bottom: 19px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: monospace;
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.documentation-page .documentation-empty h2 {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.documentation-page .documentation-empty p {
+  max-width: 470px;
+  margin: 0 0 22px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.documentation-page .documentation-empty p strong {
+  color: var(--text);
+}
+
+/* METADATA CARDS */
+
+.documentation-page .documentation-metadata {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 13px;
+  margin-bottom: 20px;
+}
+
+.documentation-page .documentation-meta-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 105px;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.documentation-page .documentation-meta-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.documentation-page .documentation-meta-card span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.documentation-page .documentation-meta-card strong {
+  display: block;
+  margin-top: 14px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* DOCUMENTATION STATUS */
+
+.documentation-page .documentation-current {
+  color: var(--green) !important;
+}
+
+.documentation-page .documentation-stale {
+  color: var(--red) !important;
+}
+
+/* STALE WARNING */
+
+.documentation-page .documentation-warning {
+  margin-bottom: 20px;
+  padding: 15px 17px;
+  border: 1px solid rgba(234, 179, 8, 0.3);
+  border-radius: 10px;
+  background: rgba(234, 179, 8, 0.08);
+  color: var(--text);
+}
+
+.documentation-page .documentation-warning strong {
+  color: #eab308;
+  font-size: 13px;
+}
+
+.documentation-page .documentation-warning p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* DOCUMENT VIEWER */
+
+.documentation-page .documentation-panel {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.documentation-page .documentation-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 19px 21px;
+  border-bottom: 1px solid var(--border);
+}
+
+.documentation-page .documentation-panel-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.documentation-page .documentation-panel-header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.documentation-page .documentation-code {
+  width: 100%;
+  max-height: 650px;
+  min-height: 250px;
+  margin: 0;
+  padding: 22px;
+  overflow: auto;
+  background: var(--background);
+  color: var(--text);
+  font-family: "Consolas", "Monaco", monospace;
+  font-size: 12px;
+  line-height: 1.8;
+  tab-size: 2;
+  white-space: pre;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.documentation-page .documentation-code code {
+  display: block;
+  min-width: max-content;
+  color: inherit;
+  font-family: inherit;
+}
+
+/* CODE SCROLLBAR */
+
+.documentation-page .documentation-code::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.documentation-page .documentation-code::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.documentation-page .documentation-code::-webkit-scrollbar-thumb {
+  border-radius: 10px;
+  background: var(--border);
+}
+
+.documentation-page .documentation-code::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* ERROR STATE */
+
+.documentation-page .documentation-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--red);
+  border-radius: 9px;
+  background: rgba(250, 114, 126, 0.08);
+  color: var(--red);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.documentation-page .documentation-error span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documentation-page .documentation-error button {
+  padding: 8px 13px;
+  border: 1px solid var(--red);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--red);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.documentation-page .documentation-error button:hover:not(:disabled) {
+  background: rgba(250, 114, 126, 0.1);
+}
+
+.documentation-page .documentation-error button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* LOADING AND GENERAL STATE */
+
+.documentation-page .documentation-state {
+  display: flex;
+  min-height: 160px;
+  align-items: center;
+  justify-content: center;
+  padding: 25px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* KEYBOARD ACCESSIBILITY */
+
+.documentation-page button:focus-visible,
+.documentation-page select:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 3px;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1200px) {
+  .documentation-page .documentation-metadata {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .documentation-page .documentation-metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .documentation-page .documentation-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .documentation-page .documentation-project-select {
+    max-width: none;
+  }
+
+  .documentation-page .documentation-regenerate-button {
+    align-self: flex-start;
+  }
+}
+
+@media (max-width: 600px) {
+  .documentation-page .documentation-header {
+    flex-direction: column;
+    margin-bottom: 20px;
+  }
+
+  .documentation-page .documentation-header h1 {
+    font-size: 24px;
+  }
+
+  .documentation-page .documentation-toolbar {
+    padding: 14px;
+  }
+
+  .documentation-page .documentation-metadata {
+    gap: 10px;
+  }
+
+  .documentation-page .documentation-meta-card {
+    min-height: 95px;
+    padding: 13px;
+  }
+
+  .documentation-page .documentation-meta-card strong {
+    font-size: 12px;
+  }
+
+  .documentation-page .documentation-empty {
+    min-height: 290px;
+    padding: 25px 17px;
+  }
+
+  .documentation-page .documentation-panel-header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .documentation-page .documentation-copy-button {
+    align-self: flex-start;
+  }
+
+  .documentation-page .documentation-code {
+    max-height: 500px;
+    padding: 16px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 380px) {
+  .documentation-page .documentation-metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .documentation-page .documentation-error {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .documentation-page .documentation-error button {
+    align-self: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .documentation-page *,
+  .documentation-page *::before,
+  .documentation-page *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* =========================================
+   JSON SYNTAX HIGHLIGHTING
+========================================= */
+
+.documentation-page .documentation-json-key {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.documentation-page .documentation-json-string {
+  color: #059669;
+}
+
+.documentation-page .documentation-json-number {
+  color: #b45309;
+  font-weight: 500;
+}
+
+.documentation-page .documentation-json-boolean {
+  color: #9333ea;
+  font-weight: 600;
+}
+
+/* Dark theme */
+.theme-dark .documentation-page .documentation-json-key,
+[data-theme="dark"] .documentation-page .documentation-json-key {
+  color: #60a5fa;
+}
+
+.theme-dark .documentation-page .documentation-json-string,
+[data-theme="dark"] .documentation-page .documentation-json-string {
+  color: #34d399;
+}
+
+.theme-dark .documentation-page .documentation-json-number,
+[data-theme="dark"] .documentation-page .documentation-json-number {
+  color: #fbbf24;
+}
+
+.theme-dark .documentation-page .documentation-json-boolean,
+[data-theme="dark"] .documentation-page .documentation-json-boolean {
+  color: #c084fc;
+}
